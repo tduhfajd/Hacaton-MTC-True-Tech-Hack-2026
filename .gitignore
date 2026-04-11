@@ -1,0 +1,13 @@
+.DS_Store
+.env
+.idea/
+*.iml
+target/
+node_modules/
+dist/
+*.log
+docs/Расширенная документация MWS GPT.pdf
+docs/API Документация MWS GPT.pdf
+PLAN.md
+docs/WikiLive шаблон фич.xlsx
+docs/mws-tables-docs

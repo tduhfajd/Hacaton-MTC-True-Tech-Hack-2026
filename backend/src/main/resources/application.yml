@@ -1,0 +1,33 @@
+spring:
+  application:
+    name: wikilive-backend
+  datasource:
+    url: ${SPRING_DATASOURCE_URL:jdbc:postgresql://localhost:5432/wikilive}
+    username: ${SPRING_DATASOURCE_USERNAME:wikilive}
+    password: ${SPRING_DATASOURCE_PASSWORD:wikilive}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        jdbc:
+          time_zone: UTC
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health
+  endpoint:
+    health:
+      show-details: always
+
+# MWS Tables BFF (см. README). MOCK_TABLES=true или пустой токен → демо-данные.
+# MWS_TABLES_BASE_URL: https://tables.mws.ru/fusion/v1/datasheets
+# MWS_TABLES_TOKEN: Bearer-токен Fusion API
+# MWS_TABLE_CATALOG: [{"id":"...","name":"...","defaultViewId":"..."}]
+# MOCK_TABLES: true|false

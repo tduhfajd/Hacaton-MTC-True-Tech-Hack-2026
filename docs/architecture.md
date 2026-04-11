@@ -1,0 +1,420 @@
+# WikiLive — Архитектура
+
+## Общая диаграмма
+
+```mermaid
+graph TB
+    subgraph "Docker Compose"
+        FE["React SPA<br/>:3000 (Nginx)"]
+        BE["Spring Boot<br/>:8080"]
+        WS["Hocuspocus<br/>:1234"]
+        DB[(PostgreSQL<br/>:5432)]
+    end
+
+    USER((Пользователь)) --> FE
+    FE -->|REST /api/*| BE
+    FE -->|WebSocket| WS
+    BE --> DB
+    BE -->|BFF proxy| TABLES["MWS Tables API"]
+    BE -->|SSE streaming| GPT["MWS GPT API"]
+
+    style FE fill:#e0f2fe
+    style BE fill:#dcfce7
+    style WS fill:#fef9c3
+    style DB fill:#f3e8ff
+```
+
+## Компоненты системы
+
+### Frontend (React SPA)
+
+```mermaid
+graph LR
+    subgraph "TipTap Editor"
+        Core["ProseMirror Core"]
+        Ext["Extensions"]
+        Ext --> Slash["SlashCommand"]
+        Ext --> WT["WikiLink"]
+        Ext --> ET["EmbeddedTable"]
+        Ext --> CB["CalloutBlock"]
+        Ext --> Collab["Y.js Collab"]
+        Ext --> Mention["@Mentions"]
+    end
+
+    subgraph "Panels"
+        AI["AiPanel (SSE)"]
+        Ver["VersionsPanel"]
+        Com["CommentsPanel"]
+        BL["BacklinksPanel"]
+    end
+
+    subgraph "Navigation"
+        SB["Sidebar"]
+        SP["SearchPalette"]
+        Graph["GraphModal"]
+    end
+```
+
+### Backend (Spring Boot)
+
+```mermaid
+graph TB
+    subgraph "Controllers"
+        PC["PageController"]
+        TC["TablesController"]
+        AC["AiController"]
+        CC["CommentController"]
+        SC["SearchController"]
+    end
+
+    subgraph "Services"
+        PS["PageService"]
+        LI["LinkIndexService"]
+        TP["TablesProxyService"]
+        AS["AiService"]
+    end
+
+    subgraph "Repositories"
+        WPR["WikiPageRepository"]
+        PLR["PageLinkRepository"]
+        PVR["PageVersionRepository"]
+        CR["CommentRepository"]
+    end
+
+    PC --> PS --> WPR
+    PC --> LI --> PLR
+    PS --> PVR
+    TC --> TP
+    AC --> AS
+    CC --> CR
+```
+
+## Потоки данных
+
+### Автосохранение
+
+```mermaid
+sequenceDiagram
+    participant U as Пользователь
+    participant FE as React (TipTap)
+    participant IDB as IndexedDB
+    participant BE as Spring Boot
+    participant DB as PostgreSQL
+
+    U->>FE: Ввод текста
+    FE->>IDB: Сохранить черновик (400ms debounce)
+    alt Онлайн
+        FE->>BE: PUT /api/pages/{id} (1.5s debounce)
+        BE->>DB: UPDATE wiki_pages SET content=?, revision=revision+1
+        alt revision совпадает
+            BE-->>FE: 200 OK + new revision
+            FE->>IDB: Удалить черновик
+            FE->>IDB: Кэшировать страницу (cache-first)
+        else revision конфликт
+            BE-->>FE: 409 Conflict
+            FE->>FE: Перезагрузить страницу
+        end
+    else Офлайн
+        FE->>IDB: Добавить в sync queue
+        Note over FE: Баннер «Нет сети»
+    end
+    Note over FE: При событии online → useOfflineSync → flush queue
+    Note over FE: Индикация: ● → saving → saved
+```
+
+### Совместное редактирование (CRDT)
+
+```mermaid
+sequenceDiagram
+    participant A as Пользователь A
+    participant HP as Hocuspocus :1234
+    participant B as Пользователь B
+
+    A->>HP: WebSocket connect (room: wikilive-page-{id})
+    B->>HP: WebSocket connect (room: wikilive-page-{id})
+    HP-->>A: Awareness: B online (имя, цвет)
+    HP-->>B: Awareness: A online (имя, цвет)
+    A->>HP: Y.js update (набор текста)
+    HP->>B: Y.js update (CRDT merge)
+    B->>HP: Y.js update (набор текста)
+    HP->>A: Y.js update (CRDT merge)
+    Note over A,B: Курсоры видны в реальном времени
+```
+
+### Вставка таблицы MWS
+
+```mermaid
+sequenceDiagram
+    participant U as Пользователь
+    participant FE as React
+    participant BE as Backend (BFF)
+    participant MWS as MWS Tables API
+
+    U->>FE: Slash-menu → «Таблица MWS»
+    FE->>BE: GET /api/tables
+    BE->>MWS: GET /spaces/{spaceId}/nodes
+    MWS-->>BE: Список таблиц
+    BE-->>FE: JSON таблиц
+    FE->>U: Picker → выбор таблицы
+    U->>FE: Выбрал таблицу X
+    FE->>BE: GET /api/tables/{id}/views
+    BE-->>FE: Список представлений (Grid, Gallery, Kanban, ...)
+    U->>FE: Выбрал представление
+    FE->>FE: Insert EmbeddedTable node (tableId + viewId + viewType)
+    FE->>BE: GET /api/tables/{id}/records?viewId=...
+    BE->>MWS: GET /datasheets/{id}/records
+    MWS-->>BE: Данные строк
+    BE-->>FE: JSON записей
+    FE->>FE: Рендер по viewType (Grid/Gallery/Kanban)
+    FE->>U: Отображение в редакторе
+```
+
+### Поддержка представлений (View Types)
+
+Тип представления (`viewType`) сохраняется в атрибутах TipTap-ноды `EmbeddedTable` и определяет визуальный рендеринг:
+
+```
+viewType
+  ├── "Grid"     → <table> с сортировкой, фильтрацией, inline-edit
+  ├── "Gallery"  → CSS Grid карточек (заголовок + поля)
+  ├── "Kanban"   → Доска: авто-группировка по категориальному полю
+  └── (другое)   → fallback на Grid
+```
+
+**Kanban — эвристика группировки:** функция `detectGroupColumn()` анализирует все столбцы и выбирает тот, у которого наименьшая доля уникальных значений (≥ 2 уникальных). Например, столбец «Статус» с 3 вариантами из 10 записей будет выбран для группировки.
+
+### Inline-edit таблицы (персистентность)
+
+```mermaid
+sequenceDiagram
+    participant U as Пользователь
+    participant FE as EmbeddedTableView
+    participant BE as Backend (BFF)
+    participant MWS as MWS Tables API
+
+    U->>FE: Двойной клик по ячейке
+    FE->>FE: Режим редактирования
+    U->>FE: Ввод нового значения + Enter
+    FE->>FE: Обновить локальный state
+    FE->>BE: PUT /api/tables/{id}/rows/{recordId}
+    BE->>MWS: PATCH /datasheets/{id}/records
+    MWS-->>BE: 200 OK
+    BE-->>FE: Подтверждение
+```
+
+### AI-ассистент (SSE streaming)
+
+```mermaid
+sequenceDiagram
+    participant U as Пользователь
+    participant FE as AiPanel
+    participant BE as AiController
+    participant GPT as MWS GPT API
+
+    U->>FE: Выделить текст → AI → «Суммаризировать»
+    FE->>BE: POST /api/ai/stream {text, action: "summarize"}
+    BE->>GPT: POST /chat/completions {stream: true}
+    loop Streaming
+        GPT-->>BE: data: {"choices":[{"delta":{"content":"..."}}]}
+        BE-->>FE: SSE data: chunk
+        FE->>FE: Append chunk + мигающий курсор ▌
+    end
+    GPT-->>BE: data: [DONE]
+    BE-->>FE: event: done
+    FE->>U: Кнопки «Вставить» / «Закрыть»
+```
+
+### Ссылки и обратные ссылки
+
+```mermaid
+sequenceDiagram
+    participant U as Пользователь
+    participant FE as React
+    participant BE as Backend
+    participant DB as PostgreSQL
+
+    U->>FE: Ввод [[ → автодополнение → выбор страницы
+    FE->>FE: Вставить mark wikiLink(pageId)
+    FE->>BE: PUT /api/pages/{id} (autosave)
+    BE->>BE: LinkIndexService.reindexOutgoing()
+    BE->>DB: DELETE page_links WHERE from=id
+    BE->>DB: INSERT page_links (from, to)
+    Note over U: Открыл целевую страницу
+    FE->>BE: GET /api/pages/{targetId}/backlinks
+    BE->>DB: SELECT * FROM page_links WHERE to=targetId
+    BE-->>FE: Список источников
+    FE->>U: Панель «Обратные ссылки»
+```
+
+## Offline-First и кэширование (IndexedDB)
+
+```mermaid
+graph LR
+    subgraph "IndexedDB (idb-keyval)"
+        D["Черновики<br/>wikilive:draft:{id}"]
+        PC["Кэш страниц<br/>wikilive:page-cache:{id}"]
+        PL["Кэш списка<br/>wikilive:page-list"]
+        SQ["Sync Queue<br/>wikilive:sync-queue"]
+    end
+
+    subgraph "Загрузка (cache-first)"
+        L1["1. Показать из кэша (мгновенно)"]
+        L2["2. Запрос к серверу (фоново)"]
+        L3["3. Обновить UI + кэш"]
+    end
+
+    subgraph "Offline sync"
+        O1["Нет сети → запись в sync queue"]
+        O2["Событие online → useOfflineSync"]
+        O3["Flush queue → PUT /api/pages"]
+    end
+
+    PC --> L1
+    L2 --> L3
+    L3 --> PC
+    O1 --> SQ
+    SQ --> O2
+    O2 --> O3
+```
+
+**Принципы:**
+- **Cache-first загрузка:** страницы и список страниц сначала отображаются из IndexedDB (мгновенно), затем обновляются с сервера в фоне
+- **Offline queue:** при потере сети правки накапливаются в `sync-queue`; при восстановлении `useOfflineSync` автоматически отправляет их на сервер
+- **Дедупликация:** при повторных правках одной страницы в queue хранится только последняя версия
+- **Конфликты:** если при sync сервер вернул `409 Conflict`, запись удаляется из очереди (побеждает серверная версия)
+
+## Модель данных
+
+```mermaid
+erDiagram
+    WIKI_PAGES {
+        UUID id PK
+        VARCHAR title
+        JSONB content
+        VARCHAR icon
+        VARCHAR cover_type
+        VARCHAR cover_value
+        BOOLEAN is_favorite
+        INTEGER revision
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    PAGE_VERSIONS {
+        UUID id PK
+        UUID page_id FK
+        INTEGER revision
+        VARCHAR title
+        JSONB content
+        TIMESTAMPTZ created_at
+    }
+
+    PAGE_LINKS {
+        UUID id PK
+        UUID from_page_id FK
+        UUID to_page_id FK
+    }
+
+    COMMENTS {
+        UUID id PK
+        UUID page_id FK
+        VARCHAR content
+        INTEGER range_from
+        INTEGER range_to
+        BOOLEAN resolved
+        VARCHAR author
+        TIMESTAMPTZ created_at
+        TIMESTAMPTZ updated_at
+    }
+
+    WIKI_PAGES ||--o{ PAGE_VERSIONS : "snapshots"
+    WIKI_PAGES ||--o{ PAGE_LINKS : "from"
+    WIKI_PAGES ||--o{ PAGE_LINKS : "to"
+    WIKI_PAGES ||--o{ COMMENTS : "comments"
+```
+
+## Стек технологий
+
+| Слой | Технологии | Версии |
+|------|-----------|--------|
+| Frontend | React, TypeScript, Vite, TipTap 2, Y.js, idb-keyval | React 18.3, TS 5.6, Vite 5.4 |
+| Backend | Spring Boot, Java, JPA / Hibernate, PostgreSQL | Spring Boot 3.3, Java 21, PG 16 |
+| Collab | Node.js, @hocuspocus/server | Node 20, Hocuspocus 3.x |
+| Infra | Docker Compose, Nginx (SPA + reverse proxy) | Docker 24+ |
+| External | MWS Tables API, MWS GPT API | — |
+
+## Ключевые архитектурные решения (ADR)
+
+| # | Решение | Альтернативы | Обоснование |
+|---|---------|-------------|-------------|
+| ADR-001 | TipTap 2 (ProseMirror) | Slate.js, Lexical, Quill | Зрелая extensibility, нативная привязка к Y.js, NodeViews для custom-блоков, MIT |
+| ADR-002 | Y.js + Hocuspocus (CRDT) | ShareDB, Liveblocks, OT | Conflict-free без сервера координации, awareness API, MIT |
+| ADR-003 | Spring Boot 3 (Java 21) | Express, FastAPI | Рекомендованный стек задания, JPA для PostgreSQL, удобный BFF proxy |
+| ADR-004 | BFF-прокси к MWS Tables | Прямые запросы с фронта | Токены не утекают в браузер, мок-режим, авто-обнаружение таблиц, кеширование |
+| ADR-005 | IndexedDB (idb-keyval) | localStorage, SessionStorage | Offline-first, нет лимита 5MB, асинхронные операции, cache-first + sync queue |
+| ADR-006 | CSS-переменные (Design Kit) | Tailwind, styled-components | Единый источник истины из Figma, без runtime зависимостей |
+| ADR-007 | SSE для AI streaming | WebSocket, long polling | Стандарт HTTP, работает через Nginx, простой fallback |
+
+## Аутентификация и идентификация пользователей
+
+### Текущее состояние (хакатон — локальный режим)
+
+В текущей версии аутентификация **не реализована намеренно**: проект разворачивается
+локально через Docker Compose, каждый инстанс обслуживает одного пользователя.
+Общий API-токен MWS Tables хранится в `.env` на бэкенде и используется для
+всех запросов к MWS Tables / GPT.
+
+Коллаборативное редактирование (Y.js) использует случайный идентификатор
+из `sessionStorage` только для отображения курсоров — он не сохраняется
+в базу и не влияет на авторство.
+
+### План реализации при развёртывании на сервере
+
+При переходе к серверному деплою (один инстанс на команду/организацию)
+необходимо добавить идентификацию пользователей. Рекомендуемый подход
+на основе персональных MWS-токенов:
+
+```mermaid
+sequenceDiagram
+    participant U as Пользователь
+    participant FE as Frontend
+    participant BE as Backend
+    participant MWS as MWS Tables API
+
+    U->>FE: Ввод персонального MWS API-токена + имя
+    FE->>BE: POST /api/auth/login {token, displayName}
+    BE->>MWS: GET /fusion/v1/spaces (Authorization: Bearer <user-token>)
+    MWS-->>BE: 200 OK — список пространств пользователя
+    BE->>BE: Проверить наличие целевого spaceId в списке
+    alt Пространство найдено
+        BE-->>FE: 200 OK + session cookie / JWT
+        Note over FE: Сохранить сессию, показать редактор
+    else Нет доступа
+        BE-->>FE: 403 Forbidden
+    end
+```
+
+**Что нужно доработать:**
+
+| Компонент | Изменение |
+|-----------|-----------|
+| **Модель `WikiPage`** | Добавить поля `created_by`, `updated_by` (VARCHAR) |
+| **Модель `PageVersion`** | Добавить поле `edited_by` (VARCHAR) |
+| **Backend** | Эндпоинт `POST /api/auth/login` — верификация токена через MWS API |
+| **Backend** | Фильтр/интерсептор для извлечения пользователя из сессии |
+| **Frontend** | Экран входа (ввод MWS-токена + имя); хранение сессии |
+| **Frontend** | Передача имени пользователя в Y.js awareness вместо случайного |
+| **UI** | Отображение автора в списке страниц, истории версий, комментариях |
+
+**Почему MWS-токен:** каждый участник пространства MWS Tables имеет
+уникальный API-токен (раздел «Мои настройки → Разработчик»). Через
+`GET /fusion/v1/spaces` можно проверить, имеет ли владелец токена доступ
+к целевому пространству. Эндпоинт `GET /user/me` для получения профиля
+на `tables.mws.ru` недоступен — поэтому имя вводится вручную.
+
+## Безопасность
+
+- Токены MWS Tables и GPT хранятся только на сервере (env), не передаются клиенту
+- BFF-прокси: клиент не знает о внешних API
+- CORS настроен на разрешённые origin
+- JPA auto-DDL только в dev-режиме (для prod: Flyway/Liquibase)

@@ -1,93 +1,305 @@
-# template
+# WikiLive
 
-Template for task: Репозиторий для работы
+**Wiki-редактор для MWS Tables** — страницы как узлы знаний, таблицы как живые данные, real-time совместное редактирование.
 
-## Getting started
+> Команда: **Белгородский кампус Школа 21**
+> Хакатон MWS Tables, апрель 2026
 
-To make it easy for you to get started with GitLab, here's a list of recommended next steps.
+---
 
-Already a pro? Just edit this README.md and make it your own. Want to make it easy? [Use the template at the bottom](#editing-this-readme)!
+## Быстрый старт
 
-## Add your files
-
-- [ ] [Create](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#create-a-file) or [upload](https://docs.gitlab.com/ee/user/project/repository/web_editor.html#upload-a-file) files
-- [ ] [Add files using the command line](https://docs.gitlab.com/ee/gitlab-basics/add-file.html#add-a-file-using-the-command-line) or push an existing Git repository with the following command:
-
-```
-cd existing_repo
-git remote add origin https://git.truetecharena.ru/tta/true-tech-hack2026-wikilive/template.git
-git branch -M main
-git push -uf origin main
+```bash
+git clone <repo-url> && cd wikilive
+cp .env.example .env        # указать MWS_TABLES_TOKEN, MWS_SPACE_ID, MWS_GPT_API_KEY
+docker compose up --build
 ```
 
-## Integrate with your tools
+Приложение доступно по адресу **http://localhost:3000**. Одна команда поднимает все 4 сервиса: PostgreSQL, Spring Boot API, Hocuspocus (collab), React SPA (Nginx).
 
-- [ ] [Set up project integrations](https://git.truetecharena.ru/tta/true-tech-hack2026-wikilive/template/-/settings/integrations)
+---
 
-## Collaborate with your team
+## О проекте
 
-- [ ] [Invite team members and collaborators](https://docs.gitlab.com/ee/user/project/members/)
-- [ ] [Create a new merge request](https://docs.gitlab.com/ee/user/project/merge_requests/creating_merge_requests.html)
-- [ ] [Automatically close issues from merge requests](https://docs.gitlab.com/ee/user/project/issues/managing_issues.html#closing-issues-automatically)
-- [ ] [Enable merge request approvals](https://docs.gitlab.com/ee/user/project/merge_requests/approvals/)
-- [ ] [Set auto-merge](https://docs.gitlab.com/ee/user/project/merge_requests/merge_when_pipeline_succeeds.html)
+WikiLive решает проблему разрозненных корпоративных знаний. Вместо отдельных документов и отдельных таблиц — единое пространство, где:
 
-## Test and Deploy
+- **Страницы связаны** между собой через wiki-ссылки (`[[Название]]`) и обратные ссылки
+- **Таблицы MWS Tables встроены** прямо в текст как живые блоки с сортировкой, фильтрацией и inline-редактированием
+- **Несколько человек** могут одновременно редактировать одну страницу (CRDT, курсоры в реальном времени)
+- **AI-ассистент** помогает писать, суммаризировать и анализировать данные таблиц
 
-Use the built-in continuous integration in GitLab.
+---
 
-- [ ] [Get started with GitLab CI/CD](https://docs.gitlab.com/ee/ci/quick_start/index.html)
-- [ ] [Analyze your code for known vulnerabilities with Static Application Security Testing (SAST)](https://docs.gitlab.com/ee/user/application_security/sast/)
-- [ ] [Deploy to Kubernetes, Amazon EC2, or Amazon ECS using Auto Deploy](https://docs.gitlab.com/ee/topics/autodevops/requirements.html)
-- [ ] [Use pull-based deployments for improved Kubernetes management](https://docs.gitlab.com/ee/user/clusters/agent/)
-- [ ] [Set up protected environments](https://docs.gitlab.com/ee/ci/environments/protected_environments.html)
+## Архитектура
 
-***
+```
+┌──────────────────────────────────────────────────────────────┐
+│                       Docker Compose                         │
+│                                                              │
+│  ┌──────────────┐   ┌───────────────┐   ┌────────────────┐  │
+│  │  React SPA   │   │  Spring Boot  │   │  Hocuspocus    │  │
+│  │  TipTap 2    │──▶│  REST API     │   │  Y.js CRDT     │  │
+│  │  Nginx :3000 │   │  BFF proxy    │   │  WebSocket     │  │
+│  └──────┬───────┘   │  :8080        │   │  :1234         │  │
+│         │           └───────┬───────┘   └────────────────┘  │
+│         │ WebSocket         │                                │
+│         └───────────────┐   │                                │
+│                         │   ▼                                │
+│                      ┌──┴──────────┐                         │
+│                      │ PostgreSQL  │                         │
+│                      │ :5432       │                         │
+│                      └─────────────┘                         │
+└──────────────────────────────────────────────────────────────┘
+                              │
+                              ▼ BFF Proxy (Bearer token на сервере)
+                    ┌─────────────────────┐
+                    │  MWS Tables API     │
+                    │  tables.mws.ru      │
+                    └─────────────────────┘
+                    ┌─────────────────────┐
+                    │  MWS GPT API        │
+                    │  api.gpt.mws.ru     │
+                    └─────────────────────┘
+```
 
-# Editing this README
+| Сервис | Порт | Технологии | Назначение |
+|--------|------|------------|------------|
+| `frontend` | 3000 | React 18, TypeScript, Vite, TipTap 2, Y.js | SPA + Nginx reverse proxy |
+| `backend` | 8080 | Spring Boot 3.3, Java 21, JPA, PostgreSQL | REST API, BFF к MWS Tables/GPT |
+| `collab` | 1234 | Node.js 20, Hocuspocus | WebSocket CRDT-сервер |
+| `db` | 5432 | PostgreSQL 16 | Хранение страниц, версий, ссылок, комментариев |
 
-When you're ready to make this README your own, just edit this file and use the handy template below (or feel free to structure it however you want - this is just a starting point!). Thanks to [makeareadme.com](https://www.makeareadme.com/) for this template.
+Подробнее: [docs/architecture.md](./docs/architecture.md)
 
-## Suggestions for a good README
+---
 
-Every project is different, so consider which of these sections apply to yours. The sections used in the template are suggestions for most open source projects. Also keep in mind that while a README can be too long and detailed, too long is better than too short. If you think your README is too long, consider utilizing another form of documentation rather than cutting out information.
+## Функциональность
 
-## Name
-Choose a self-explaining name for your project.
+### Критерий 1: Обязательная функциональность (M1–M8)
 
-## Description
-Let people know what your project can do specifically. Provide context and add a link to any reference visitors might be unfamiliar with. A list of Features or a Background subsection can also be added here. If there are alternatives to your project, this is a good place to list differentiating factors.
+| ID | Фича | Реализация |
+|----|-------|-----------|
+| M1 | Вставка таблицы MWS в страницу | Slash `/table` → picker таблиц и views → `EmbeddedTable` TipTap node |
+| M2 | In-line автосохранение | Debounce 1.5 сек, индикация dirty → saving → saved |
+| M3 | Локальный кэш (IndexedDB) | Offline-first: cache-first загрузка, sync queue, `idb-keyval`, авто-восстановление при reconnect |
+| M4 | Синхронизация с бэкендом | PUT + optimistic locking (revision), 409 conflict → auto-refresh, offline queue → auto-flush |
+| M5 | Обратные ссылки (backlinks) | `LinkIndexService` + панель в sidebar |
+| M6 | Slash-menu | `/` → 20+ команд с фильтрацией: заголовки, списки, callout, код, таблица, AI |
+| M7 | Горячие клавиши | `Cmd+S/K/P/B/I/U/E`, `Cmd+Shift+H`, `Cmd+?`, `Tab` |
+| M8 | Совместное редактирование | Y.js + Hocuspocus CRDT, цветные курсоры, awareness |
 
-## Badges
-On some READMEs, you may see small images that convey metadata, such as whether or not all the tests are passing for the project. You can use Shields to add some to your README. Many services also have instructions for adding a badge.
+### Критерий 2: Интеграция MWS Tables (I1–I8)
 
-## Visuals
-Depending on what you are making, it can be a good idea to include screenshots or even a video (you'll frequently see GIFs rather than actual videos). Tools like ttygif can help, but check out Asciinema for a more sophisticated method.
+| ID | Фича | Реализация |
+|----|-------|-----------|
+| I1 | Живая таблица | Auto-refresh on focus (15 сек), кнопка «Обновить» |
+| I2 | Сортировка | Клик по заголовку → asc/desc/off, числовая и строковая |
+| I3 | Inline-edit | Двойной клик → edit → `PUT /api/tables/{id}/rows/{rowId}` → MWS Tables API |
+| I4 | Выбор представления | Двухшаговый picker: таблица → view. Три режима: **Grid** (таблица, default), **Gallery** (карточки), **Kanban** (доска с колонками) |
+| I5 | Множественные таблицы | Несколько `EmbeddedTable` нод на одной странице |
+| I6 | Фильтрация | ПКМ на заголовке → текстовый фильтр по столбцу |
+| I7 | Metadata footer | Количество строк, время обновления, view ID, имя таблицы |
+| I8 | BFF-прокси | 6 endpoints: list, records, fields, views, update row; авто-обнаружение из Space |
 
-## Installation
-Within a particular ecosystem, there may be a common way of installing things, such as using Yarn, NuGet, or Homebrew. However, consider the possibility that whoever is reading your README is a novice and would like more guidance. Listing specific steps helps remove ambiguity and gets people to using your project as quickly as possible. If it only runs in a specific context like a particular programming language version or operating system or has dependencies that have to be installed manually, also add a Requirements subsection.
+#### Таблицы в пространстве MWS Tables
 
-## Usage
-Use examples liberally, and show the expected output if you can. It's helpful to have inline the smallest example of usage that you can demonstrate, while providing links to more sophisticated examples if they are too long to reasonably include in the README.
+В рабочем пространстве созданы 4 таблицы для демонстрации интеграции:
 
-## Support
-Tell people where they can go to for help. It can be any combination of an issue tracker, a chat room, an email address, etc.
+| Таблица | Записей | Назначение |
+|---------|---------|------------|
+| Задачи проекта WikiLive | 10 | Статусы и прогресс задач (Kanban-представление) |
+| Use Cases WikiLive | 27 | Реестр сценариев использования с категориями и приоритетами |
+| Функциональность WikiLive | 28 | Перечень фич по критериям (M/I/U/X) с ответственными |
+| Технологический стек WikiLive | 16 | Технологии по слоям (Frontend/Backend/Infra/Integration/DevOps) |
 
-## Roadmap
-If you have ideas for releases in the future, it is a good idea to list them in the README.
+### Критерий 3: UX и Design Kit (U1–U13)
 
-## Contributing
-State if you are open to contributions and what your requirements are for accepting them.
+| ID | Фича | Реализация |
+|----|-------|-----------|
+| U1 | Design Kit токены | CSS-переменные из Figma (MTS Wide/Compact, #FF0032 accent) |
+| U2 | Sidebar | Дерево страниц, избранное, недавние |
+| U3 | Breadcrumbs | Навигационная цепочка |
+| U4 | Skeleton loading | Все компоненты: страницы, таблицы, модалки |
+| U5 | Empty states | Пустой список, нет backlinks, welcome page |
+| U6 | Drag & drop | GlobalDragHandle для блоков |
+| U7 | Bubble menu | B, I, U, S, Highlight, Code, Link, Comment, AI Rewrite |
+| U8 | Cmd+P поиск | Палитра команд: страницы + таблицы + actions |
+| U9 | Индикация | Автосохранение, collab статус, peer аватарки |
+| U10 | Responsive | Сворачиваемый sidebar |
+| U11 | Анимации | fade-in, skeleton pulse, modal transitions |
+| U12 | Keyboard-first | Help overlay `Cmd+?` |
+| U13 | Title sync | `● Unsaved · WikiLive` в заголовке вкладки |
 
-For people who want to make changes to your project, it's helpful to have some documentation on how to get started. Perhaps there is a script that they should run or some environment variables that they need to set. Make these steps explicit. These instructions could also be useful to your future self.
+### Критерий 4: Дополнительный функционал (X1–X11)
 
-You can also document commands to lint the code or run tests. These steps help to ensure high code quality and reduce the likelihood that the changes inadvertently break something. Having instructions for running tests is especially helpful if it requires external setup, such as starting a Selenium server for testing in a browser.
+| ID | Фича | Реализация |
+|----|-------|-----------|
+| X1 | Версионирование | Авто-snapshot при каждом PUT, restore, **visual word-diff** |
+| X2 | Комментарии | CRUD API, sidebar panel, resolve/unresolve, быстрый коммент из bubble menu |
+| X3 | Граф знаний | `react-force-graph-2d`, hover preview, click navigate |
+| X4 | AI-ассистент | 6 операций через MWS GPT, **SSE streaming**, slash + bubble интеграция |
+| X5 | Поиск | Fulltext API, Cmd+P палитра (страницы, таблицы, команды) |
+| X6 | Шаблоны | 4 шаблона: Meeting Notes, How-To, Project Brief, Table Report |
+| X7 | Table of Contents | Автогенерация из заголовков |
+| X8 | Экспорт | Markdown (download + clipboard) + **PDF** (print-to-PDF) |
+| X9 | Избранное | Star toggle, секция в sidebar |
+| X10 | Обложка | Gradient cover + emoji icon picker |
+| X11 | @Mentions | TipTap Mention extension, autocomplete по страницам |
+| — | Callout-блоки | 4 типа (info, warning, success, error) через slash-menu |
 
-## Authors and acknowledgment
-Show your appreciation to those who have contributed to the project.
+Полный список с описанием реализации: [docs/FEATURES.md](./docs/FEATURES.md)
 
-## License
-For open source projects, say how it is licensed.
+---
 
-## Project status
-If you have run out of energy or time for your project, put a note at the top of the README saying that development has slowed down or stopped completely. Someone may choose to fork your project or volunteer to step in as a maintainer or owner, allowing your project to keep going. You can also make an explicit request for maintainers.
+## API
+
+Полная документация: [docs/API.md](./docs/API.md)
+
+```
+# Страницы
+GET    /api/pages                          — список страниц
+POST   /api/pages                          — создать страницу
+GET    /api/pages/{id}                     — получить страницу
+PUT    /api/pages/{id}                     — обновить (с revision)
+DELETE /api/pages/{id}                     — удалить
+PATCH  /api/pages/{id}/meta               — обновить мета (icon, cover, favorite)
+
+# Версии
+GET    /api/pages/{id}/versions            — история версий
+GET    /api/pages/{id}/versions/{rev}      — конкретная версия
+POST   /api/pages/{id}/versions/{rev}/restore — откатить
+
+# Связи
+GET    /api/pages/{id}/backlinks           — обратные ссылки
+GET    /api/graph                          — граф знаний (nodes + edges)
+
+# Комментарии
+GET    /api/pages/{id}/comments            — список
+POST   /api/pages/{id}/comments            — создать
+PATCH  /api/pages/{id}/comments/{cid}/resolve — resolve/unresolve
+
+# MWS Tables (BFF)
+GET    /api/tables                         — список таблиц пространства
+GET    /api/tables/{id}/records            — записи
+GET    /api/tables/{id}/fields             — схема полей
+GET    /api/tables/{id}/views              — представления
+PUT    /api/tables/{id}/rows/{rowId}       — обновить ячейку
+
+# AI (MWS GPT)
+POST   /api/ai/stream                      — SSE streaming (complete/summarize/rewrite/translate/from-table/explain)
+GET    /api/ai/status                      — статус AI
+
+# Поиск
+GET    /api/search?q=...                   — полнотекстовый поиск
+
+# Мониторинг
+GET    /actuator/health                    — healthcheck
+```
+
+---
+
+## Структура проекта
+
+```
+wikilive/
+├── backend/                    # Spring Boot 3.3, Java 21
+│   ├── src/main/java/com/wikilive/
+│   │   ├── controller/         # REST-контроллеры (Page, Tables, AI, Search, Comments)
+│   │   ├── service/            # Бизнес-логика (PageService, TablesProxyService, AiService)
+│   │   ├── model/              # JPA-сущности (WikiPage, PageLink, PageVersion, Comment)
+│   │   ├── repo/               # Spring Data репозитории
+│   │   └── dto/                # Request/Response DTO
+│   ├── Dockerfile              # Multi-stage: Maven build → JRE 21 Alpine
+│   └── pom.xml
+├── frontend/                   # React 18, TypeScript, Vite
+│   ├── src/
+│   │   ├── components/
+│   │   │   ├── editor/         # TipTap editor, extensions, bubble menu, AI panel
+│   │   │   ├── sidebar/        # Sidebar, backlinks, versions, comments
+│   │   │   ├── SearchPalette.tsx
+│   │   │   └── SlashMenu.tsx
+│   │   ├── pages/              # PageList, PageEditorView
+│   │   ├── hooks/              # useWikiCollab
+│   │   ├── lib/                # draftStore, exportMarkdown, textDiff, collabIdentity
+│   │   └── api.ts              # API client
+│   ├── nginx.conf              # SPA + /api proxy + /actuator proxy
+│   └── Dockerfile              # Multi-stage: npm build → Nginx Alpine
+├── collab/                     # Hocuspocus WebSocket server
+│   ├── server.mjs
+│   └── Dockerfile
+├── docs/                       # Документация
+│   ├── architecture.md         # Диаграммы, потоки данных, ADR
+│   ├── API.md                  # REST API Reference
+│   ├── FEATURES.md             # Детальное описание всех фич
+│   ├── DEPLOYMENT.md           # Инструкция по развёртыванию
+│   └── CONTRIBUTING.md         # Гайд для разработчиков
+├── docker-compose.yml          # Оркестрация всех сервисов
+├── .env.example                # Шаблон переменных окружения
+├── CHANGELOG.md                # История изменений
+└── PLAN.md                     # Продуктовый план
+```
+
+---
+
+## Команда
+
+| Участник | Роль | Зона ответственности |
+|----------|------|---------------------|
+| **Вадим Евграфов** | Капитан, архитектор | Архитектура, Docker, AI-интеграция (MWS GPT), координация |
+| **Макс Бобров** | Frontend-разработчик | TipTap-редактор, slash-menu, граф знаний, комментарии, @mentions |
+| **Андрей Шемякин** | Backend-разработчик | Интеграция MWS Tables API, BFF-прокси, версионирование |
+| **Дмитрий Балабанов** | Fullstack-разработчик | Совместное редактирование (Y.js), UI-компоненты, шаблоны |
+
+---
+
+## Ключевые архитектурные решения
+
+| # | Решение | Обоснование |
+|---|---------|-------------|
+| ADR-001 | TipTap 2 (ProseMirror) | Зрелая extensibility, нативная привязка к Y.js, NodeViews для custom-блоков, MIT-лицензия |
+| ADR-002 | Y.js + Hocuspocus (CRDT) | Conflict-free real-time co-editing, курсоры, awareness — как в Google Docs |
+| ADR-003 | Spring Boot 3 (Java 21) | Рекомендованный стек задания, JPA для persistence, удобный BFF proxy |
+| ADR-004 | BFF-прокси к MWS Tables | Токены не утекают в браузер, мок-режим для разработки, авто-обнаружение таблиц |
+| ADR-005 | IndexedDB для черновиков | Offline-first: правки не теряются при обрыве сети, восстановление при перезагрузке |
+| ADR-006 | CSS-переменные (Design Kit) | Единый источник истины из Figma, без Tailwind — меньше зависимостей |
+| ADR-007 | SSE для AI streaming | Ответ AI появляется посимвольно, а не после 10-секундного ожидания |
+| ADR-008 | Без аутентификации (локальный режим) | Проект запускается локально — один инстанс на пользователя. При серверном деплое — верификация через персональный MWS API-токен ([план](./docs/architecture.md#аутентификация-и-идентификация-пользователей)) |
+
+---
+
+## Лицензии зависимостей
+
+| Библиотека | Лицензия | Назначение |
+|-----------|----------|------------|
+| TipTap 2 | MIT | Блочный редактор |
+| ProseMirror | MIT | Ядро редактора |
+| Y.js | MIT | CRDT для co-editing |
+| Hocuspocus | MIT | WebSocket-сервер Y.js |
+| React 18 | MIT | UI-фреймворк |
+| Spring Boot 3 | Apache 2.0 | Backend framework |
+| PostgreSQL 16 | PostgreSQL License | База данных |
+| react-force-graph-2d | MIT | Граф знаний |
+
+Все зависимости имеют permissive-лицензии (MIT / Apache 2.0).
+
+---
+
+## Переменные окружения
+
+| Переменная | Описание | По умолчанию |
+|-----------|----------|-------------|
+| `MOCK_TABLES` | `true` → демо-данные без внешнего API | `true` |
+| `MWS_TABLES_TOKEN` | Bearer-токен MWS Tables | — |
+| `MWS_TABLES_BASE_URL` | URL API Tables | `https://tables.mws.ru/fusion/v1/datasheets` |
+| `MWS_SPACE_ID` | ID пространства (авто-обнаружение таблиц) | — |
+| `MWS_GPT_API_KEY` | Ключ MWS GPT | — |
+| `MWS_GPT_BASE_URL` | URL API GPT | `https://api.gpt.mws.ru` |
+
+---
+
+## Дополнительные ссылки
+
+- [Архитектура](./docs/architecture.md)
+- [API Reference](./docs/API.md)
+- [Design Kit (Figma)](https://www.figma.com/design/iUKNWUxfZYSyRhADjDEHYs/Страницы?node-id=0-1&t=vrD0oEw890LIfQH9-1&roistat_visit=2543397)
+- [Документация MWS Tables](https://tables.mws.ru/share/shrYqJpkbKTqoKWy53AR9/npgC5QK8V65u0ruUy0)

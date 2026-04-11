@@ -1,0 +1,13 @@
+{
+  "name": "wikilive-collab",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "start": "node server.mjs"
+  },
+  "dependencies": {
+    "@hocuspocus/server": "^2.15.3",
+    "yjs": "^13.6.20"
+  }
+}
