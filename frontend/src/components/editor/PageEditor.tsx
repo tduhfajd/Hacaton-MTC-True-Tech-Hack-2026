@@ -1,0 +1,836 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Editor } from "@tiptap/core";
+import Highlight from "@tiptap/extension-highlight";
+import Underline from "@tiptap/extension-underline";
+import Link from "@tiptap/extension-link";
+import { EditorContent, useEditor } from "@tiptap/react";
+import StarterKit from "@tiptap/starter-kit";
+import Placeholder from "@tiptap/extension-placeholder";
+import GlobalDragHandle from "tiptap-extension-global-drag-handle";
+import type { Page } from "../../api";
+import { getPage, savePage, type PageSummary, type TableSummary } from "../../api";
+import { clearDraft, loadDraft, saveDraft, type PageDraft } from "../../lib/draftStore";
+import { EmbeddedTable } from "./extensions/embeddedTable";
+import { CalloutBlock } from "./extensions/calloutBlock";
+import { SlashCommand } from "./extensions/slashCommand";
+import { PagePickerModal } from "./PagePickerModal";
+import { TablePickerModal } from "./TablePickerModal";
+import { WikiLink } from "./extensions/wikiLink";
+import { WikiLinkBracketSuggestion } from "./extensions/wikiLinkBracketSuggestion";
+import { WikiLiveKeymap } from "./extensions/wikiLiveKeymap";
+import { EditorBubbleMenu } from "./EditorBubbleMenu";
+import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
+import { AiPanel } from "./AiPanel";
+import Mention from "@tiptap/extension-mention";
+import { mentionSuggestion } from "./extensions/mentionSuggestion";
+import Collaboration from "@tiptap/extension-collaboration";
+import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
+import { useWikiCollab } from "../../hooks/useWikiCollab";
+import { getCollabUser } from "../../lib/collabIdentity";
+import { tipTapToMarkdown, downloadMarkdown, copyMarkdown, exportPdf } from "../../lib/exportMarkdown";
+import type { AiAction } from "../../api";
+import { patchPageMeta } from "../../api";
+
+type SaveState = "saved" | "saving" | "dirty" | "error";
+
+const DEBOUNCE_SAVE_MS = 1500;
+const DEBOUNCE_IDB_MS = 400;
+
+function isEmptyTipTapDoc(json: unknown): boolean {
+  if (!json || typeof json !== "object") return true;
+  const o = json as { type?: string; content?: unknown[] };
+  if (o.type !== "doc" || !Array.isArray(o.content)) return true;
+  if (o.content.length === 0) return true;
+  if (o.content.length === 1) {
+    const p = o.content[0] as { type?: string; content?: unknown[] };
+    if (p?.type === "paragraph" && (!p.content || p.content.length === 0)) return true;
+  }
+  return false;
+}
+
+type Props = {
+  page: Page;
+  onPageUpdated: (p: Page) => void;
+  onEditorReady?: (editor: Editor | null) => void;
+};
+
+export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
+  const [title, setTitle] = useState(page.title);
+  const [revision, setRevision] = useState(page.revision);
+  const [saveState, setSaveState] = useState<SaveState>("saved");
+  const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [pageLinkPickerOpen, setPageLinkPickerOpen] = useState(false);
+  const [helpOpen, setHelpOpen] = useState(false);
+  const [online, setOnline] = useState(() => navigator.onLine);
+  const [pendingDraft, setPendingDraft] = useState<PageDraft | null>(null);
+  const [aiAction, setAiAction] = useState<{ action: AiAction; text: string } | null>(null);
+
+  const collabUser = useMemo(() => getCollabUser(), []);
+  const { ydoc, provider, status: collabStatus, peers } = useWikiCollab(page.id, collabUser);
+
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const idbTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const titleRef = useRef(title);
+  const revisionRef = useRef(revision);
+  const editorRef = useRef<Editor | null>(null);
+
+  titleRef.current = title;
+  revisionRef.current = revision;
+
+  useEffect(() => {
+    setTitle(page.title);
+    setRevision(page.revision);
+    setSaveState("saved");
+    setPendingDraft(null);
+  }, [page.id, page.title, page.revision]);
+
+  const persistDraftLocal = useCallback(() => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const d: PageDraft = {
+      pageId: page.id,
+      title: titleRef.current,
+      contentJson: JSON.stringify(ed.getJSON()),
+      revision: revisionRef.current,
+      savedAt: Date.now(),
+    };
+    void saveDraft(d);
+  }, [page.id]);
+
+  const scheduleIdb = useCallback(() => {
+    if (idbTimer.current) clearTimeout(idbTimer.current);
+    idbTimer.current = setTimeout(() => {
+      persistDraftLocal();
+    }, DEBOUNCE_IDB_MS);
+  }, [persistDraftLocal]);
+
+  const flushSave = useCallback(
+    async (docJson: string) => {
+      setSaveState("saving");
+      try {
+        const updated = await savePage(
+          page.id,
+          titleRef.current,
+          docJson,
+          revisionRef.current
+        );
+        revisionRef.current = updated.revision;
+        setRevision(updated.revision);
+        onPageUpdated(updated);
+        setSaveState("saved");
+        await clearDraft(page.id);
+      } catch (e: unknown) {
+        if (e instanceof Error && e.message === "conflict") {
+          setSaveState("error");
+          const fresh = await getPage(page.id);
+          onPageUpdated(fresh);
+          revisionRef.current = fresh.revision;
+          setRevision(fresh.revision);
+          setTitle(fresh.title);
+          titleRef.current = fresh.title;
+          await clearDraft(page.id);
+          alert("Конфликт версий: страница обновлена с сервера.");
+        } else {
+          setSaveState("error");
+          console.error(e);
+        }
+      }
+    },
+    [page.id, onPageUpdated]
+  );
+
+  const scheduleSave = useCallback(
+    (docJson: string) => {
+      setSaveState("dirty");
+      scheduleIdb();
+      if (timer.current) clearTimeout(timer.current);
+      timer.current = setTimeout(() => {
+        void flushSave(docJson);
+      }, DEBOUNCE_SAVE_MS);
+    },
+    [flushSave, scheduleIdb]
+  );
+
+  const forceSaveNow = useCallback(async () => {
+    const ed = editorRef.current;
+    if (!ed) return;
+    if (timer.current) {
+      clearTimeout(timer.current);
+      timer.current = null;
+    }
+    if (idbTimer.current) {
+      clearTimeout(idbTimer.current);
+      idbTimer.current = null;
+    }
+    persistDraftLocal();
+    await flushSave(JSON.stringify(ed.getJSON()));
+  }, [flushSave, persistDraftLocal]);
+
+  useEffect(() => {
+    return () => {
+      if (timer.current) clearTimeout(timer.current);
+      if (idbTimer.current) clearTimeout(idbTimer.current);
+    };
+  }, []);
+
+  useEffect(() => {
+    const onOnline = () => setOnline(true);
+    const onOffline = () => setOnline(false);
+    window.addEventListener("online", onOnline);
+    window.addEventListener("offline", onOffline);
+    return () => {
+      window.removeEventListener("online", onOnline);
+      window.removeEventListener("offline", onOffline);
+    };
+  }, []);
+
+  useEffect(() => {
+    const dirty = saveState === "dirty" || saveState === "saving";
+    const t = title.trim() || "Без названия";
+    document.title = `${dirty ? "● " : ""}${t} · WikiLive`;
+  }, [title, saveState]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+
+      if (e.code === "KeyK") {
+        e.preventDefault();
+        setPageLinkPickerOpen(true);
+        return;
+      }
+
+      if (e.code === "KeyS") {
+        e.preventDefault();
+        void forceSaveNow();
+        return;
+      }
+
+      if (e.code === "Slash") {
+        if (e.shiftKey) {
+          e.preventDefault();
+          setHelpOpen(true);
+        } else if (document.activeElement?.closest(".ProseMirror")) {
+          e.preventDefault();
+          editorRef.current?.chain().focus().insertContent("/").run();
+        }
+        return;
+      }
+
+      if (e.key === "?" && mod) {
+        e.preventDefault();
+        setHelpOpen(true);
+      }
+    };
+    window.addEventListener("keydown", onKey, true);
+    return () => window.removeEventListener("keydown", onKey, true);
+  }, [forceSaveNow]);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      const draft = await loadDraft(page.id);
+      if (cancelled || !draft) return;
+      if (draft.revision === page.revision && draft.contentJson !== page.content) {
+        setPendingDraft(draft);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [page.id, page.revision, page.content]);
+
+  const editor = useEditor(
+    {
+      extensions: [
+        StarterKit.configure({
+          history: false,
+          heading: { levels: [1, 2, 3] },
+        }),
+        Collaboration.configure({
+          document: ydoc,
+        }),
+        CollaborationCursor.configure({
+          provider,
+          user: collabUser,
+        }),
+        Underline,
+        Link.configure({
+          openOnClick: true,
+          autolink: true,
+          HTMLAttributes: {
+            class: "wiki-link-external",
+            style: "color: var(--color-accent); text-decoration: underline; cursor: pointer;",
+          },
+        }),
+        Highlight.configure({ multicolor: false }),
+        WikiLiveKeymap,
+        Placeholder.configure({
+          placeholder: "Начните писать… / — команды, [[ — ссылка на страницу",
+        }),
+        WikiLink,
+        WikiLinkBracketSuggestion.configure({
+          excludePageId: page.id,
+        }),
+        EmbeddedTable,
+        CalloutBlock,
+        SlashCommand.configure({
+          onInsertTable: () => setTablePickerOpen(true),
+          onInsertPageLink: () => setPageLinkPickerOpen(true),
+          onAiAction: (action: AiAction) => {
+            const ed = editorRef.current;
+            if (!ed) return;
+            const text = ed.state.selection.empty
+              ? ed.getText()
+              : ed.state.doc.textBetween(
+                  ed.state.selection.from,
+                  ed.state.selection.to,
+                  "\n"
+                );
+            setAiAction({ action, text });
+          },
+        }),
+        Mention.configure({
+          HTMLAttributes: {
+            class: "wiki-mention",
+            style: "color: var(--color-accent); font-weight: 500; cursor: pointer;",
+          },
+          suggestion: mentionSuggestion,
+          renderText({ node }) {
+            return `@${node.attrs.label ?? ""}`;
+          },
+        }),
+        GlobalDragHandle.configure({
+          customNodes: ["embeddedTable"],
+          scrollTreshold: 80,
+        }),
+      ],
+      onUpdate: ({ editor }) => {
+        scheduleSave(JSON.stringify(editor.getJSON()));
+      },
+    },
+    [page.id, ydoc, provider, collabUser]
+  );
+
+  editorRef.current = editor;
+
+  useEffect(() => {
+    onEditorReady?.(editor);
+  }, [editor, onEditorReady]);
+
+  const seedCollabRef = useRef(false);
+  useEffect(() => {
+    seedCollabRef.current = false;
+  }, [page.id]);
+
+  useEffect(() => {
+    if (!editor || !provider) return;
+
+    const trySeed = () => {
+      if (seedCollabRef.current) return;
+      const parsed = JSON.parse(page.content) as unknown;
+      if (isEmptyTipTapDoc(parsed)) {
+        seedCollabRef.current = true;
+        return;
+      }
+      requestAnimationFrame(() => {
+        if (seedCollabRef.current) return;
+        const t = editor.getText();
+        if (!t || t.trim() === "") {
+          editor.commands.setContent(parsed as never, false);
+        }
+        seedCollabRef.current = true;
+      });
+    };
+
+    if (provider.synced) {
+      trySeed();
+    }
+    provider.on("synced", trySeed);
+    return () => {
+      provider.off("synced", trySeed);
+    };
+  }, [editor, provider, page.content, page.id]);
+
+  function onTitleChange(value: string) {
+    titleRef.current = value;
+    setTitle(value);
+    const ed = editorRef.current;
+    if (!ed) return;
+    setSaveState("dirty");
+    scheduleIdb();
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = setTimeout(() => {
+      void flushSave(JSON.stringify(ed.getJSON()));
+    }, DEBOUNCE_SAVE_MS);
+  }
+
+  function restoreDraft() {
+    if (!pendingDraft || !editor) return;
+    setTitle(pendingDraft.title);
+    titleRef.current = pendingDraft.title;
+    editor.commands.setContent(JSON.parse(pendingDraft.contentJson), false);
+    setPendingDraft(null);
+    scheduleSave(JSON.stringify(editor.getJSON()));
+  }
+
+  function dismissDraft() {
+    setPendingDraft(null);
+    void clearDraft(page.id);
+  }
+
+  function onWikiPagePicked(p: PageSummary) {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const { from, to } = ed.state.selection;
+    const label = p.title?.trim() || "Страница";
+    if (from === to) {
+      ed.chain()
+        .focus()
+        .insertContent({
+          type: "text",
+          text: label,
+          marks: [{ type: "wikiLink", attrs: { pageId: p.id, title: label } }],
+        })
+        .run();
+    } else {
+      ed.chain().focus().setMark("wikiLink", { pageId: p.id, title: label }).run();
+    }
+    scheduleSave(JSON.stringify(ed.getJSON()));
+  }
+
+  function onTablePicked(t: TableSummary & { viewId?: string | null }) {
+    const ed = editorRef.current;
+    if (!ed) return;
+    ed.chain()
+      .focus()
+      .insertContent({
+        type: "embeddedTable",
+        attrs: {
+          tableId: t.id,
+          viewId: t.viewId ?? t.defaultViewId ?? null,
+          tableName: t.name,
+        },
+      })
+      .run();
+    scheduleSave(JSON.stringify(ed.getJSON()));
+  }
+
+  const statusColor =
+    saveState === "saved"
+      ? "var(--color-success)"
+      : saveState === "saving"
+        ? "var(--color-warning)"
+        : saveState === "error"
+          ? "var(--color-error)"
+          : "var(--color-text-tertiary)";
+
+  const statusLabel =
+    saveState === "saved"
+      ? "Сохранено"
+      : saveState === "saving"
+        ? "Сохранение…"
+        : saveState === "dirty"
+          ? "Несохранённые изменения"
+          : "Ошибка сохранения";
+
+  const collabColor =
+    collabStatus === "connected"
+      ? "var(--color-success)"
+      : collabStatus === "connecting"
+        ? "var(--color-warning)"
+        : "var(--color-error)";
+
+  return (
+    <div>
+      <KeyboardShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      <TablePickerModal open={tablePickerOpen} onClose={() => setTablePickerOpen(false)} onPick={onTablePicked} />
+      <PagePickerModal
+        open={pageLinkPickerOpen}
+        currentPageId={page.id}
+        onClose={() => setPageLinkPickerOpen(false)}
+        onPick={onWikiPagePicked}
+      />
+
+      {/* Banners */}
+      {!online && (
+        <div className="wl-banner wl-banner-warning" style={{ marginBottom: 12 }}>
+          <span>⚡</span>
+          Нет сети — изменения останутся локально (IndexedDB). При появлении связи — ⌘S.
+        </div>
+      )}
+
+      {pendingDraft && (
+        <div className="wl-banner wl-banner-info" style={{ marginBottom: 12, flexWrap: "wrap" }}>
+          <span>💾</span>
+          <span style={{ flex: 1 }}>Найден локальный черновик.</span>
+          <button type="button" className="wl-btn wl-btn-primary" onClick={restoreDraft} style={{ height: 28, fontSize: 12, padding: "0 12px" }}>
+            Восстановить
+          </button>
+          <button type="button" className="wl-btn wl-btn-ghost" onClick={dismissDraft}>
+            Отклонить
+          </button>
+        </div>
+      )}
+
+      {/* Status bar */}
+      <div
+        style={{
+          display: "flex",
+          alignItems: "center",
+          gap: 10,
+          flexWrap: "wrap",
+          marginBottom: 16,
+          padding: "8px 12px",
+          background: "var(--color-bg-secondary)",
+          borderRadius: "var(--radius-lg)",
+          fontSize: 12,
+        }}
+      >
+        {/* Save status */}
+        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+          <span
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: "50%",
+              background: statusColor,
+              display: "inline-block",
+              flexShrink: 0,
+            }}
+          />
+          <span style={{ color: "var(--color-text-secondary)" }}>{statusLabel}</span>
+        </div>
+
+        <span style={{ color: "var(--color-border)" }}>·</span>
+        <span style={{ color: "var(--color-text-tertiary)" }}>rev {revision}</span>
+
+        {/* Collab status */}
+        <span style={{ color: "var(--color-border)" }}>·</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
+          <span
+            style={{
+              width: 6,
+              height: 6,
+              borderRadius: "50%",
+              background: collabColor,
+              display: "inline-block",
+              flexShrink: 0,
+            }}
+          />
+          <span style={{ color: "var(--color-text-secondary)" }}>
+            {collabStatus === "connected" ? "Collab онлайн" : collabStatus === "connecting" ? "Подключение…" : "Collab offline"}
+          </span>
+        </div>
+
+        {/* Peer avatars */}
+        {peers.length > 0 && (
+          <>
+            <span style={{ color: "var(--color-border)" }}>·</span>
+            <div style={{ display: "flex", alignItems: "center" }}>
+              {peers.map((p) => (
+                <span
+                  key={p.clientId}
+                  title={p.name}
+                  style={{
+                    width: 22,
+                    height: 22,
+                    borderRadius: "50%",
+                    background: p.color,
+                    border: "2px solid var(--color-bg-primary)",
+                    boxShadow: "0 0 0 1px var(--color-border)",
+                    fontSize: 10,
+                    color: "#fff",
+                    display: "inline-flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    fontWeight: 700,
+                    marginLeft: -4,
+                  }}
+                >
+                  {p.name.slice(0, 1).toUpperCase()}
+                </span>
+              ))}
+            </div>
+          </>
+        )}
+
+        <span style={{ flex: 1, minWidth: 8 }} />
+
+        <button
+          type="button"
+          className="wl-btn wl-btn-ghost"
+          onClick={() => {
+            const ed = editorRef.current;
+            if (ed) {
+              const md = tipTapToMarkdown(ed.getJSON() as any);
+              copyMarkdown(titleRef.current, md);
+            }
+          }}
+          style={{ fontSize: 11 }}
+          title="Скопировать как Markdown"
+        >
+          📋 MD
+        </button>
+        <button
+          type="button"
+          className="wl-btn wl-btn-ghost"
+          onClick={() => {
+            const ed = editorRef.current;
+            if (ed) {
+              const md = tipTapToMarkdown(ed.getJSON() as any);
+              downloadMarkdown(titleRef.current, md);
+            }
+          }}
+          style={{ fontSize: 11 }}
+          title="Скачать как Markdown"
+        >
+          ↓ MD
+        </button>
+        <button
+          type="button"
+          className="wl-btn wl-btn-ghost"
+          onClick={() => exportPdf(titleRef.current)}
+          style={{ fontSize: 11 }}
+          title="Экспорт в PDF"
+        >
+          ↓ PDF
+        </button>
+        <button
+          type="button"
+          className="wl-btn wl-btn-ghost"
+          onClick={async () => {
+            const isFav = !(page as any).favorite;
+            await patchPageMeta(page.id, { favorite: isFav });
+            onPageUpdated({ ...page, favorite: isFav } as any);
+          }}
+          style={{ fontSize: 11, color: (page as any).favorite ? "var(--color-accent)" : undefined }}
+          title="Избранное"
+        >
+          {(page as any).favorite ? "★" : "☆"}
+        </button>
+        <button
+          type="button"
+          className="wl-btn wl-btn-ghost"
+          onClick={() => setHelpOpen(true)}
+          style={{ fontSize: 11 }}
+        >
+          ⌨ Горячие клавиши
+        </button>
+      </div>
+
+      {/* Cover */}
+      <PageCover page={page} onPageUpdated={onPageUpdated} />
+
+      {/* Title with emoji */}
+      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+        <button
+          type="button"
+          onClick={async () => {
+            const icons = ["📄", "📋", "📊", "🎯", "📖", "🔥", "✨", "💡", "🚀", "📝", "🧠", "⭐"];
+            const current = (page as any).icon ?? "";
+            const next = icons[(icons.indexOf(current) + 1) % icons.length];
+            await patchPageMeta(page.id, { icon: next });
+            onPageUpdated({ ...page, icon: next } as any);
+          }}
+          style={{
+            fontSize: 32,
+            background: "transparent",
+            border: "none",
+            cursor: "pointer",
+            padding: 0,
+            lineHeight: 1,
+          }}
+          title="Сменить иконку"
+        >
+          {(page as any).icon || "📄"}
+        </button>
+        <input
+          type="text"
+          value={title}
+          onChange={(e) => onTitleChange(e.target.value)}
+          style={{
+            flex: 1,
+            fontFamily: "var(--font-heading)",
+            fontSize: 32,
+            fontWeight: 500,
+            lineHeight: "40px",
+            padding: "4px 0",
+            border: "none",
+            borderBottom: "2px solid transparent",
+            background: "transparent",
+            color: "var(--color-text-primary)",
+            outline: "none",
+            transition: "border-color var(--transition-fast)",
+          }}
+          onFocus={(e) => {
+            e.currentTarget.style.borderBottomColor = "var(--color-accent)";
+          }}
+          onBlur={(e) => {
+            e.currentTarget.style.borderBottomColor = "transparent";
+          }}
+          placeholder="Без названия"
+        />
+      </div>
+      <div style={{ height: 20 }} />
+
+      {/* Editor */}
+      <div
+        style={{
+          minHeight: 320,
+          padding: "24px 16px",
+          background: "var(--color-bg-primary)",
+          borderRadius: "var(--radius-xl)",
+          border: "1px solid var(--color-border)",
+          transition: "box-shadow var(--transition-normal)",
+        }}
+      >
+        {editor && (
+          <>
+            <EditorBubbleMenu
+              editor={editor}
+              onAiRewrite={() => {
+                const sel = editor.state.doc.textBetween(
+                  editor.state.selection.from,
+                  editor.state.selection.to,
+                  "\n"
+                );
+                if (sel.trim()) setAiAction({ action: "rewrite", text: sel });
+              }}
+              onComment={() => {
+                const sel = editor.state.doc.textBetween(
+                  editor.state.selection.from,
+                  editor.state.selection.to,
+                  "\n"
+                );
+                if (sel.trim()) {
+                  const text = prompt("Комментарий:");
+                  if (text) {
+                    import("../../api").then(({ createComment }) => {
+                      createComment(
+                        page.id,
+                        text,
+                        editor.state.selection.from,
+                        editor.state.selection.to,
+                      );
+                    });
+                  }
+                }
+              }}
+            />
+            <EditorContent editor={editor} />
+          </>
+        )}
+
+        {aiAction && (
+          <AiPanel
+            action={aiAction.action}
+            text={aiAction.text}
+            onInsert={(text) => {
+              if (editor) {
+                if (!editor.state.selection.empty) {
+                  editor.chain().focus().deleteSelection().insertContent(text).run();
+                } else {
+                  editor.chain().focus().insertContent("\n\n" + text).run();
+                }
+              }
+            }}
+            onClose={() => setAiAction(null)}
+          />
+        )}
+      </div>
+    </div>
+  );
+}
+
+const COVER_GRADIENTS = [
+  "linear-gradient(135deg, #667eea 0%, #764ba2 100%)",
+  "linear-gradient(135deg, #f093fb 0%, #f5576c 100%)",
+  "linear-gradient(135deg, #4facfe 0%, #00f2fe 100%)",
+  "linear-gradient(135deg, #43e97b 0%, #38f9d7 100%)",
+  "linear-gradient(135deg, #fa709a 0%, #fee140 100%)",
+  "linear-gradient(135deg, #a18cd1 0%, #fbc2eb 100%)",
+];
+
+function PageCover({
+  page,
+  onPageUpdated,
+}: {
+  page: { id: string; coverType?: string | null; coverValue?: string | null };
+  onPageUpdated: (p: any) => void;
+}) {
+  const ct = (page as any).coverType as string | null | undefined;
+  const cv = (page as any).coverValue as string | null | undefined;
+
+  async function setCover(type: string, value: string) {
+    await patchPageMeta(page.id, { coverType: type, coverValue: value });
+    onPageUpdated({ ...page, coverType: type, coverValue: value });
+  }
+
+  async function removeCover() {
+    await patchPageMeta(page.id, { coverType: "", coverValue: "" });
+    onPageUpdated({ ...page, coverType: null, coverValue: null });
+  }
+
+  if (ct === "gradient" && cv) {
+    return (
+      <div
+        style={{
+          height: 140,
+          borderRadius: "var(--radius-lg)",
+          background: cv,
+          marginBottom: 16,
+          position: "relative",
+          cursor: "pointer",
+        }}
+        onClick={() => {
+          const idx = COVER_GRADIENTS.indexOf(cv);
+          const next = COVER_GRADIENTS[(idx + 1) % COVER_GRADIENTS.length];
+          setCover("gradient", next);
+        }}
+        title="Клик — сменить обложку"
+      >
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); removeCover(); }}
+          style={{
+            position: "absolute",
+            top: 8,
+            right: 8,
+            background: "rgba(0,0,0,0.3)",
+            color: "#fff",
+            border: "none",
+            borderRadius: "var(--radius-sm)",
+            padding: "3px 8px",
+            cursor: "pointer",
+            fontSize: 11,
+          }}
+        >
+          ✕
+        </button>
+      </div>
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      onClick={() => setCover("gradient", COVER_GRADIENTS[0])}
+      style={{
+        display: "block",
+        width: "100%",
+        padding: "8px 0",
+        marginBottom: 8,
+        background: "transparent",
+        border: "none",
+        cursor: "pointer",
+        fontSize: 12,
+        color: "var(--color-text-tertiary)",
+        textAlign: "left",
+      }}
+    >
+      + Добавить обложку
+    </button>
+  );
+}
