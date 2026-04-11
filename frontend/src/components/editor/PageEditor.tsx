@@ -477,19 +477,24 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
     scheduleSave(JSON.stringify(ed.getJSON()));
   }
 
-  function onTablePicked(t: TableSummary & { viewId?: string | null }) {
+  function onTablePicked(t: TableSummary & { viewId?: string | null; viewType?: string }) {
     const ed = editorRef.current;
     if (!ed) return;
     ed.chain()
       .focus()
-      .insertContent({
-        type: "embeddedTable",
-        attrs: {
-          tableId: t.id,
-          viewId: t.viewId ?? t.defaultViewId ?? null,
-          tableName: t.name,
+      .insertContent([
+        { type: "paragraph" },
+        {
+          type: "embeddedTable",
+          attrs: {
+            tableId: t.id,
+            viewId: t.viewId ?? t.defaultViewId ?? null,
+            viewType: t.viewType ?? "Grid",
+            tableName: t.name,
+          },
         },
-      })
+        { type: "paragraph" },
+      ])
       .run();
     scheduleSave(JSON.stringify(ed.getJSON()));
   }

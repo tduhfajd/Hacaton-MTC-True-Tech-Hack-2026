@@ -9,6 +9,7 @@ type SortDir = "asc" | "desc" | null;
 export function EmbeddedTableView({ node }: NodeViewProps) {
   const tableId = node.attrs.tableId ?? "";
   const viewId = node.attrs.viewId ?? null;
+  const viewType: string = node.attrs.viewType ?? "Grid";
   const tableName = node.attrs.tableName ?? tableId;
   const [loading, setLoading] = useState(true);
   const [err, setErr] = useState<string | null>(null);
@@ -123,7 +124,8 @@ export function EmbeddedTableView({ node }: NodeViewProps) {
       >
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 8 }}>
           <span style={{ fontSize: 13, fontWeight: 600, color: "var(--color-text-primary)" }}>
-            📊 {tableName}
+            {viewType === "Gallery" ? "🖼" : viewType === "Kanban" ? "📋" : "📊"} {tableName}
+            {viewType !== "Grid" && <span style={{ fontSize: 11, fontWeight: 400, color: "var(--color-text-tertiary)", marginLeft: 6 }}>({viewType})</span>}
           </span>
           <div style={{ display: "flex", gap: 6, alignItems: "center" }}>
             {filterCol && (
@@ -152,7 +154,110 @@ export function EmbeddedTableView({ node }: NodeViewProps) {
           <div className="wl-banner wl-banner-warning" style={{ fontSize: 12 }}>{err}</div>
         )}
 
-        {!loading && !err && records.length > 0 && (
+        {!loading && !err && records.length > 0 && viewType === "Gallery" && (
+          <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
+            {displayRecords.map((r, ri) => {
+              const firstCol = columns[0];
+              const cardTitle = firstCol ? formatCell(r.fields[firstCol]) : `#${ri + 1}`;
+              return (
+                <div
+                  key={r.recordId ?? ri}
+                  style={{
+                    border: "1px solid var(--color-border)",
+                    borderRadius: "var(--radius-lg)",
+                    padding: 12,
+                    background: "var(--color-bg-primary)",
+                    fontSize: 13,
+                  }}
+                >
+                  <div style={{ fontWeight: 600, fontSize: 14, marginBottom: 8, color: "var(--color-text-primary)" }}>
+                    {cardTitle}
+                  </div>
+                  {columns.slice(1).map((c) => {
+                    const val = formatCell(r.fields[c]);
+                    if (!val) return null;
+                    return (
+                      <div key={c} style={{ marginBottom: 4 }}>
+                        <span style={{ fontSize: 11, color: "var(--color-text-tertiary)" }}>{c}: </span>
+                        <span style={{ color: "var(--color-text-secondary)" }}>{val}</span>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })}
+          </div>
+        )}
+
+        {!loading && !err && records.length > 0 && viewType === "Kanban" && (() => {
+          const groupCol = detectGroupColumn(columns, displayRecords);
+          const cardTitleCol = columns.find((c) => c !== groupCol) ?? columns[0];
+          const detailCols = columns.filter((c) => c !== groupCol && c !== cardTitleCol);
+          const lanes = new Map<string, RecordRow[]>();
+          for (const r of displayRecords) {
+            const key = formatCell(r.fields[groupCol]) || "—";
+            if (!lanes.has(key)) lanes.set(key, []);
+            lanes.get(key)!.push(r);
+          }
+          const laneColors: Record<string, string> = {};
+          const palette = ["#e0f2fe", "#fef3c7", "#d1fae5", "#fce7f3", "#ede9fe", "#ffedd5", "#e0e7ff", "#f1f5f9"];
+          let ci = 0;
+          for (const k of lanes.keys()) { laneColors[k] = palette[ci % palette.length]; ci++; }
+          return (
+            <div style={{ display: "flex", gap: 12, overflowX: "auto", paddingBottom: 4 }}>
+              {Array.from(lanes.entries()).map(([laneKey, laneRecords]) => (
+                <div
+                  key={laneKey}
+                  style={{
+                    minWidth: 200,
+                    maxWidth: 280,
+                    flex: "1 0 200px",
+                    background: laneColors[laneKey] ?? "#f1f5f9",
+                    borderRadius: "var(--radius-lg)",
+                    padding: 10,
+                  }}
+                >
+                  <div style={{ fontWeight: 700, fontSize: 13, marginBottom: 8, display: "flex", justifyContent: "space-between", alignItems: "center" }}>
+                    <span>{laneKey}</span>
+                    <span style={{ fontSize: 11, fontWeight: 400, opacity: 0.7, background: "rgba(0,0,0,0.08)", borderRadius: 10, padding: "1px 7px" }}>
+                      {laneRecords.length}
+                    </span>
+                  </div>
+                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
+                    {laneRecords.map((r, ri) => (
+                      <div
+                        key={r.recordId ?? ri}
+                        style={{
+                          background: "var(--color-bg-primary)",
+                          border: "1px solid var(--color-border)",
+                          borderRadius: "var(--radius-md, 6px)",
+                          padding: "8px 10px",
+                          fontSize: 13,
+                          boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
+                        }}
+                      >
+                        <div style={{ fontWeight: 600, marginBottom: detailCols.length ? 4 : 0, color: "var(--color-text-primary)" }}>
+                          {formatCell(r.fields[cardTitleCol]) || `#${ri + 1}`}
+                        </div>
+                        {detailCols.map((c) => {
+                          const val = formatCell(r.fields[c]);
+                          if (!val) return null;
+                          return (
+                            <div key={c} style={{ fontSize: 11, marginBottom: 2, color: "var(--color-text-secondary)" }}>
+                              <span style={{ color: "var(--color-text-tertiary)" }}>{c}: </span>{val}
+                            </div>
+                          );
+                        })}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
+
+        {!loading && !err && records.length > 0 && viewType !== "Gallery" && viewType !== "Kanban" && (
           <div style={{ overflowX: "auto" }}>
             <table style={{ width: "100%", borderCollapse: "collapse", fontSize: 13 }}>
               <thead>
@@ -246,6 +351,20 @@ export function EmbeddedTableView({ node }: NodeViewProps) {
       </div>
     </NodeViewWrapper>
   );
+}
+
+function detectGroupColumn(columns: string[], records: RecordRow[]): string {
+  let best = columns[0];
+  let bestRatio = Infinity;
+  for (const col of columns) {
+    const unique = new Set(records.map((r) => formatCell(r.fields[col])));
+    const ratio = unique.size / Math.max(records.length, 1);
+    if (unique.size >= 2 && ratio < bestRatio) {
+      bestRatio = ratio;
+      best = col;
+    }
+  }
+  return best;
 }
 
 function collectColumns(records: RecordRow[]): string[] {

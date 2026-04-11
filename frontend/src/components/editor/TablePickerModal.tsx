@@ -4,7 +4,7 @@ import { listTables, getTableViews, type TableSummary, type TableView } from "..
 type Props = {
   open: boolean;
   onClose: () => void;
-  onPick: (table: TableSummary & { viewId?: string | null }) => void;
+  onPick: (table: TableSummary & { viewId?: string | null; viewType?: string }) => void;
 };
 
 export function TablePickerModal({ open, onClose, onPick }: Props) {
@@ -36,9 +36,9 @@ export function TablePickerModal({ open, onClose, onPick }: Props) {
       .finally(() => setViewsLoading(false));
   }
 
-  function pickWithView(viewId?: string | null) {
+  function pickWithView(viewId?: string | null, viewType?: string) {
     if (!selectedTable) return;
-    onPick({ ...selectedTable, viewId: viewId ?? selectedTable.defaultViewId ?? null });
+    onPick({ ...selectedTable, viewId: viewId ?? selectedTable.defaultViewId ?? null, viewType: viewType ?? "Grid" });
     onClose();
   }
 
@@ -124,7 +124,7 @@ export function TablePickerModal({ open, onClose, onPick }: Props) {
                     <button
                       type="button"
                       className="wl-btn"
-                      onClick={() => pickWithView(v.id)}
+                      onClick={() => pickWithView(v.id, v.type)}
                       style={{
                         width: "100%",
                         textAlign: "left",

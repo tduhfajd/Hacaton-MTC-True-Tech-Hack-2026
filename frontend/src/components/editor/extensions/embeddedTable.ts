@@ -16,6 +16,9 @@ export const EmbeddedTable = Node.create({
       viewId: {
         default: null,
       },
+      viewType: {
+        default: "Grid",
+      },
       tableName: {
         default: null,
       },

@@ -158,15 +158,30 @@ sequenceDiagram
     FE->>U: Picker → выбор таблицы
     U->>FE: Выбрал таблицу X
     FE->>BE: GET /api/tables/{id}/views
-    BE-->>FE: Список представлений (Grid, Kanban)
+    BE-->>FE: Список представлений (Grid, Gallery, Kanban, ...)
     U->>FE: Выбрал представление
-    FE->>FE: Insert EmbeddedTable node (tableId + viewId)
+    FE->>FE: Insert EmbeddedTable node (tableId + viewId + viewType)
     FE->>BE: GET /api/tables/{id}/records?viewId=...
     BE->>MWS: GET /datasheets/{id}/records
     MWS-->>BE: Данные строк
     BE-->>FE: JSON записей
-    FE->>U: Рендер таблицы в редакторе
+    FE->>FE: Рендер по viewType (Grid/Gallery/Kanban)
+    FE->>U: Отображение в редакторе
 ```
+
+### Поддержка представлений (View Types)
+
+Тип представления (`viewType`) сохраняется в атрибутах TipTap-ноды `EmbeddedTable` и определяет визуальный рендеринг:
+
+```
+viewType
+  ├── "Grid"     → <table> с сортировкой, фильтрацией, inline-edit
+  ├── "Gallery"  → CSS Grid карточек (заголовок + поля)
+  ├── "Kanban"   → Доска: авто-группировка по категориальному полю
+  └── (другое)   → fallback на Grid
+```
+
+**Kanban — эвристика группировки:** функция `detectGroupColumn()` анализирует все столбцы и выбирает тот, у которого наименьшая доля уникальных значений (≥ 2 уникальных). Например, столбец «Статус» с 3 вариантами из 10 записей будет выбран для группировки.
 
 ### Inline-edit таблицы (персистентность)
 
