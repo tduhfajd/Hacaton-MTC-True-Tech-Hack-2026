@@ -5,8 +5,10 @@ import { PageEditorView } from "./pages/PageEditorView";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { GraphModal } from "./components/graph/GraphModal";
 import { SearchPalette } from "./components/SearchPalette";
+import { useOfflineSync } from "./hooks/useOfflineSync";
 
 export default function App() {
+  useOfflineSync();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [graphOpen, setGraphOpen] = useState(false);
   const toggleSidebar = useCallback(() => setSidebarOpen((v) => !v), []);

@@ -78,9 +78,16 @@ public class PageService {
                     HttpStatus.CONFLICT,
                     "Revision mismatch: expected " + req.expectedRevision() + ", actual " + p.getRevision());
         }
-        if (req.title() != null && !req.title().isBlank()) {
-            p.setTitle(req.title().trim());
+
+        String newTitle = (req.title() != null && !req.title().isBlank()) ? req.title().trim() : p.getTitle();
+        boolean contentChanged = !p.getContent().equals(req.content());
+        boolean titleChanged = !p.getTitle().equals(newTitle);
+
+        if (!contentChanged && !titleChanged) {
+            return PageResponse.from(p);
         }
+
+        p.setTitle(newTitle);
         p.setContent(req.content());
         p.setRevision(p.getRevision() + 1);
         WikiPage saved = pages.save(p);

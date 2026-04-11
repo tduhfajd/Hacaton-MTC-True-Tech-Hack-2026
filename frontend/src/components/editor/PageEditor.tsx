@@ -8,8 +8,8 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import GlobalDragHandle from "tiptap-extension-global-drag-handle";
 import type { Page } from "../../api";
-import { getPage, savePage, type PageSummary, type TableSummary } from "../../api";
-import { clearDraft, loadDraft, saveDraft, type PageDraft } from "../../lib/draftStore";
+import { getPage, savePage, deletePage, getTableRecords, getTableFields, type PageSummary, type TableSummary } from "../../api";
+import { clearDraft, loadDraft, saveDraft, pushSyncQueue, cachePage, type PageDraft } from "../../lib/draftStore";
 import { EmbeddedTable } from "./extensions/embeddedTable";
 import { CalloutBlock } from "./extensions/calloutBlock";
 import { SlashCommand } from "./extensions/slashCommand";
@@ -28,6 +28,7 @@ import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import { useWikiCollab } from "../../hooks/useWikiCollab";
 import { getCollabUser } from "../../lib/collabIdentity";
 import { tipTapToMarkdown, downloadMarkdown, copyMarkdown, exportPdf } from "../../lib/exportMarkdown";
+import { markdownToHtml } from "../../lib/markdownToHtml";
 import type { AiAction } from "../../api";
 import { patchPageMeta } from "../../api";
 
@@ -52,9 +53,10 @@ type Props = {
   page: Page;
   onPageUpdated: (p: Page) => void;
   onEditorReady?: (editor: Editor | null) => void;
+  onDeleted?: () => void;
 };
 
-export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
+export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Props) {
   const [title, setTitle] = useState(page.title);
   const [revision, setRevision] = useState(page.revision);
   const [saveState, setSaveState] = useState<SaveState>("saved");
@@ -73,6 +75,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
   const titleRef = useRef(title);
   const revisionRef = useRef(revision);
   const editorRef = useRef<Editor | null>(null);
+  const lastSavedContent = useRef(page.content);
 
   titleRef.current = title;
   revisionRef.current = revision;
@@ -82,7 +85,9 @@ export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
     setRevision(page.revision);
     setSaveState("saved");
     setPendingDraft(null);
-  }, [page.id, page.title, page.revision]);
+    const ed = editorRef.current;
+    lastSavedContent.current = ed ? JSON.stringify(ed.getJSON()) : page.content;
+  }, [page.id, page.title, page.revision, page.content]);
 
   const persistDraftLocal = useCallback(() => {
     const ed = editorRef.current;
@@ -106,6 +111,23 @@ export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
 
   const flushSave = useCallback(
     async (docJson: string) => {
+      if (docJson === lastSavedContent.current) {
+        setSaveState("saved");
+        return;
+      }
+
+      if (!navigator.onLine) {
+        await pushSyncQueue({
+          pageId: page.id,
+          title: titleRef.current,
+          contentJson: docJson,
+          expectedRevision: revisionRef.current,
+          queuedAt: Date.now(),
+        });
+        setSaveState("dirty");
+        return;
+      }
+
       setSaveState("saving");
       try {
         const updated = await savePage(
@@ -116,9 +138,11 @@ export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
         );
         revisionRef.current = updated.revision;
         setRevision(updated.revision);
+        lastSavedContent.current = docJson;
         onPageUpdated(updated);
         setSaveState("saved");
         await clearDraft(page.id);
+        await cachePage(updated);
       } catch (e: unknown) {
         if (e instanceof Error && e.message === "conflict") {
           setSaveState("error");
@@ -281,6 +305,58 @@ export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
           onAiAction: (action: AiAction) => {
             const ed = editorRef.current;
             if (!ed) return;
+
+            if (action === "from-table") {
+              const tables: { tableId: string; viewId?: string; name: string }[] = [];
+              ed.state.doc.descendants((node) => {
+                if (node.type.name === "embeddedTable" && node.attrs.tableId) {
+                  tables.push({
+                    tableId: node.attrs.tableId,
+                    viewId: node.attrs.viewId || undefined,
+                    name: node.attrs.tableName || node.attrs.tableId,
+                  });
+                }
+              });
+              if (tables.length === 0) {
+                setAiAction({ action, text: "(На странице нет встроенных таблиц MWS)" });
+                return;
+              }
+              void (async () => {
+                const parts: string[] = [];
+                for (const t of tables) {
+                  try {
+                    const [recordsResp, fields] = await Promise.all([
+                      getTableRecords(t.tableId, t.viewId),
+                      getTableFields(t.tableId),
+                    ]);
+                    const recs = recordsResp?.data?.records ?? [];
+                    const fieldNames = fields.map((f) => f.name);
+                    const colKeys = fieldNames.length > 0
+                      ? fieldNames
+                      : Array.from(new Set(recs.flatMap((r) => Object.keys(r.fields))));
+
+                    let md = `### Таблица: ${t.name}\n\n`;
+                    md += `| ${colKeys.join(" | ")} |\n`;
+                    md += `| ${colKeys.map(() => "---").join(" | ")} |\n`;
+                    for (const rec of recs) {
+                      const vals = colKeys.map((k) => {
+                        const v = rec.fields[k];
+                        if (v == null) return "";
+                        if (typeof v === "object") return JSON.stringify(v);
+                        return String(v);
+                      });
+                      md += `| ${vals.join(" | ")} |\n`;
+                    }
+                    parts.push(md);
+                  } catch {
+                    parts.push(`### Таблица: ${t.name}\n\n(Ошибка загрузки данных)\n`);
+                  }
+                }
+                setAiAction({ action, text: parts.join("\n") });
+              })();
+              return;
+            }
+
             const text = ed.state.selection.empty
               ? ed.getText()
               : ed.state.doc.textBetween(
@@ -618,6 +694,21 @@ export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
         >
           ⌨ Горячие клавиши
         </button>
+        {onDeleted && (
+          <button
+            type="button"
+            className="wl-btn wl-btn-ghost"
+            onClick={async () => {
+              if (!confirm("Удалить страницу? Это действие необратимо.")) return;
+              await deletePage(page.id);
+              onDeleted();
+            }}
+            style={{ fontSize: 11, color: "var(--color-error)" }}
+            title="Удалить страницу"
+          >
+            🗑
+          </button>
+        )}
       </div>
 
       {/* Cover */}
@@ -729,10 +820,11 @@ export function PageEditor({ page, onPageUpdated, onEditorReady }: Props) {
             text={aiAction.text}
             onInsert={(text) => {
               if (editor) {
+                const html = markdownToHtml(text);
                 if (!editor.state.selection.empty) {
-                  editor.chain().focus().deleteSelection().insertContent(text).run();
+                  editor.chain().focus().deleteSelection().insertContent(html).run();
                 } else {
-                  editor.chain().focus().insertContent("\n\n" + text).run();
+                  editor.chain().focus().insertContent(html).run();
                 }
               }
             }}

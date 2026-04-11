@@ -297,9 +297,15 @@ export async function aiStream(
     buffer = lines.pop() ?? "";
     for (const line of lines) {
       if (line.startsWith("data:")) {
-        const data = line.slice(5).trim();
+        const raw = line.slice(5);
+        const data = raw.startsWith(" ") ? raw.slice(1) : raw;
         if (data === "[DONE]") { onDone(); return; }
-        onChunk(data);
+        try {
+          const parsed = JSON.parse(data);
+          onChunk(typeof parsed === "object" && parsed !== null ? parsed.text : String(parsed));
+        } catch {
+          onChunk(data);
+        }
       }
       if (line.startsWith("event:done")) { onDone(); return; }
     }

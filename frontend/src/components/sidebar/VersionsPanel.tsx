@@ -5,13 +5,14 @@ import {
   restoreVersion,
   type VersionSummary,
   type VersionDetail,
+  type Page,
 } from "../../api";
 import { diffWords } from "../../lib/textDiff";
 
 type Props = {
   pageId: string;
   currentRevision: number;
-  onRestored: () => void;
+  onRestored: (restoredPage: Page) => void;
 };
 
 export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
@@ -49,9 +50,9 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
     if (!selected) return;
     setRestoring(true);
     try {
-      await restoreVersion(pageId, selected.revision);
+      const restored = await restoreVersion(pageId, selected.revision);
       setSelected(null);
-      onRestored();
+      onRestored(restored);
     } catch { /* ignore */ }
     setRestoring(false);
   }

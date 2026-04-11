@@ -103,15 +103,22 @@ sequenceDiagram
 
     U->>FE: Ввод текста
     FE->>IDB: Сохранить черновик (400ms debounce)
-    FE->>BE: PUT /api/pages/{id} (1.5s debounce)
-    BE->>DB: UPDATE wiki_pages SET content=?, revision=revision+1
-    alt revision совпадает
-        BE-->>FE: 200 OK + new revision
-        FE->>IDB: Удалить черновик
-    else revision конфликт
-        BE-->>FE: 409 Conflict
-        FE->>FE: Перезагрузить страницу
+    alt Онлайн
+        FE->>BE: PUT /api/pages/{id} (1.5s debounce)
+        BE->>DB: UPDATE wiki_pages SET content=?, revision=revision+1
+        alt revision совпадает
+            BE-->>FE: 200 OK + new revision
+            FE->>IDB: Удалить черновик
+            FE->>IDB: Кэшировать страницу (cache-first)
+        else revision конфликт
+            BE-->>FE: 409 Conflict
+            FE->>FE: Перезагрузить страницу
+        end
+    else Офлайн
+        FE->>IDB: Добавить в sync queue
+        Note over FE: Баннер «Нет сети»
     end
+    Note over FE: При событии online → useOfflineSync → flush queue
     Note over FE: Индикация: ● → saving → saved
 ```
 
@@ -224,6 +231,43 @@ sequenceDiagram
     FE->>U: Панель «Обратные ссылки»
 ```
 
+## Offline-First и кэширование (IndexedDB)
+
+```mermaid
+graph LR
+    subgraph "IndexedDB (idb-keyval)"
+        D["Черновики<br/>wikilive:draft:{id}"]
+        PC["Кэш страниц<br/>wikilive:page-cache:{id}"]
+        PL["Кэш списка<br/>wikilive:page-list"]
+        SQ["Sync Queue<br/>wikilive:sync-queue"]
+    end
+
+    subgraph "Загрузка (cache-first)"
+        L1["1. Показать из кэша (мгновенно)"]
+        L2["2. Запрос к серверу (фоново)"]
+        L3["3. Обновить UI + кэш"]
+    end
+
+    subgraph "Offline sync"
+        O1["Нет сети → запись в sync queue"]
+        O2["Событие online → useOfflineSync"]
+        O3["Flush queue → PUT /api/pages"]
+    end
+
+    PC --> L1
+    L2 --> L3
+    L3 --> PC
+    O1 --> SQ
+    SQ --> O2
+    O2 --> O3
+```
+
+**Принципы:**
+- **Cache-first загрузка:** страницы и список страниц сначала отображаются из IndexedDB (мгновенно), затем обновляются с сервера в фоне
+- **Offline queue:** при потере сети правки накапливаются в `sync-queue`; при восстановлении `useOfflineSync` автоматически отправляет их на сервер
+- **Дедупликация:** при повторных правках одной страницы в queue хранится только последняя версия
+- **Конфликты:** если при sync сервер вернул `409 Conflict`, запись удаляется из очереди (побеждает серверная версия)
+
 ## Модель данных
 
 ```mermaid
@@ -292,7 +336,7 @@ erDiagram
 | ADR-002 | Y.js + Hocuspocus (CRDT) | ShareDB, Liveblocks, OT | Conflict-free без сервера координации, awareness API, MIT |
 | ADR-003 | Spring Boot 3 (Java 21) | Express, FastAPI | Рекомендованный стек задания, JPA для PostgreSQL, удобный BFF proxy |
 | ADR-004 | BFF-прокси к MWS Tables | Прямые запросы с фронта | Токены не утекают в браузер, мок-режим, авто-обнаружение таблиц, кеширование |
-| ADR-005 | IndexedDB (idb-keyval) | localStorage, SessionStorage | Offline-first, нет лимита 5MB, асинхронные операции |
+| ADR-005 | IndexedDB (idb-keyval) | localStorage, SessionStorage | Offline-first, нет лимита 5MB, асинхронные операции, cache-first + sync queue |
 | ADR-006 | CSS-переменные (Design Kit) | Tailwind, styled-components | Единый источник истины из Figma, без runtime зависимостей |
 | ADR-007 | SSE для AI streaming | WebSocket, long polling | Стандарт HTTP, работает через Nginx, простой fallback |
 

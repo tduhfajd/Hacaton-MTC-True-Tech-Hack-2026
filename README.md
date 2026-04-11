@@ -81,8 +81,8 @@ WikiLive решает проблему разрозненных корпорат
 |----|-------|-----------|
 | M1 | Вставка таблицы MWS в страницу | Slash `/table` → picker таблиц и views → `EmbeddedTable` TipTap node |
 | M2 | In-line автосохранение | Debounce 1.5 сек, индикация dirty → saving → saved |
-| M3 | Локальный кэш (IndexedDB) | `idb-keyval`, восстановление черновика при потере связи |
-| M4 | Синхронизация с бэкендом | PUT + optimistic locking (revision), 409 conflict → auto-refresh |
+| M3 | Локальный кэш (IndexedDB) | Offline-first: cache-first загрузка, sync queue, `idb-keyval`, авто-восстановление при reconnect |
+| M4 | Синхронизация с бэкендом | PUT + optimistic locking (revision), 409 conflict → auto-refresh, offline queue → auto-flush |
 | M5 | Обратные ссылки (backlinks) | `LinkIndexService` + панель в sidebar |
 | M6 | Slash-menu | `/` → 20+ команд с фильтрацией: заголовки, списки, callout, код, таблица, AI |
 | M7 | Горячие клавиши | `Cmd+S/K/P/B/I/U/E`, `Cmd+Shift+H`, `Cmd+?`, `Tab` |

@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
 import { createPage, listPages, savePage, patchPageMeta, type PageSummary } from "../api";
+import { getCachedPageList, cachePageList } from "../lib/draftStore";
 
 const TEMPLATES: { name: string; icon: string; title: string; content: object }[] = [
   {
@@ -80,9 +81,18 @@ export function PageList() {
   const navigate = useNavigate();
 
   useEffect(() => {
+    getCachedPageList().then((cached) => {
+      if (cached && !pages) setPages(cached.pages);
+    });
+
     listPages()
-      .then(setPages)
-      .catch((e) => setErr(String(e.message)));
+      .then((fresh) => {
+        setPages(fresh);
+        void cachePageList(fresh);
+      })
+      .catch((e) => {
+        if (!pages) setErr(String(e.message));
+      });
   }, []);
 
   async function onCreate(template?: typeof TEMPLATES[number]) {

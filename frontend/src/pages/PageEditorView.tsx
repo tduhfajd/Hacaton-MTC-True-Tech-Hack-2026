@@ -1,7 +1,8 @@
-import { useParams } from "react-router-dom";
+import { useParams, useNavigate } from "react-router-dom";
 import { useCallback, useEffect, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { getPage, type Page } from "../api";
+import { getCachedPage, cachePage } from "../lib/draftStore";
 import { PageEditor } from "../components/editor/PageEditor";
 import { BacklinksPanel } from "../components/sidebar/BacklinksPanel";
 import { VersionsPanel } from "../components/sidebar/VersionsPanel";
@@ -16,17 +17,30 @@ export function PageEditorView() {
   const [err, setErr] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<SideTab>("toc");
   const [editorInstance, setEditorInstance] = useState<Editor | null>(null);
+  const navigate = useNavigate();
 
   const loadPage = useCallback(() => {
     if (!id) return;
-    setPage(null);
     setErr(null);
+
+    getCachedPage(id).then((cached) => {
+      if (cached && !page) {
+        const { _cachedAt: _, ...rest } = cached;
+        setPage(rest);
+      }
+    });
+
     getPage(id)
-      .then(setPage)
-      .catch((e) => setErr(String(e.message)));
+      .then((fresh) => {
+        setPage(fresh);
+        void cachePage(fresh);
+      })
+      .catch((e) => {
+        if (!page) setErr(String(e.message));
+      });
   }, [id]);
 
-  useEffect(() => { loadPage(); }, [loadPage]);
+  useEffect(() => { setPage(null); loadPage(); }, [loadPage]);
 
   if (!id) return null;
 
@@ -53,7 +67,7 @@ export function PageEditorView() {
       }}
     >
       <div style={{ flex: 1, minWidth: 0 }}>
-        <PageEditor page={page} onPageUpdated={setPage} onEditorReady={setEditorInstance} />
+        <PageEditor page={page} onPageUpdated={setPage} onEditorReady={setEditorInstance} onDeleted={() => navigate("/")} />
       </div>
 
       {/* Right sidebar with tabs */}
@@ -96,7 +110,15 @@ export function PageEditorView() {
             <VersionsPanel
               pageId={page.id}
               currentRevision={page.revision}
-              onRestored={loadPage}
+              onRestored={(restored) => {
+                setPage(restored);
+                void cachePage(restored);
+                if (editorInstance) {
+                  try {
+                    editorInstance.commands.setContent(JSON.parse(restored.content), false);
+                  } catch { /* content parse error */ }
+                }
+              }}
             />
           )}
         </div>

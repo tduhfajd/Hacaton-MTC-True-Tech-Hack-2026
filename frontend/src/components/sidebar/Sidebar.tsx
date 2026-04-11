@@ -151,9 +151,11 @@ function SidebarPageItem({ page: p, activeId }: { page: PageSummary; activeId: s
             marginTop: 2,
           }}
         >
-          {new Date(p.updatedAt).toLocaleDateString("ru-RU", {
+          {new Date(p.updatedAt).toLocaleString("ru-RU", {
             day: "numeric",
             month: "short",
+            hour: "2-digit",
+            minute: "2-digit",
           })}
         </span>
       </Link>

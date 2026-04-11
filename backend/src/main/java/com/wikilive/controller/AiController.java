@@ -73,7 +73,7 @@ public class AiController {
             try {
                 ai.chatStream(systemPrompt, userMessage, chunk -> {
                     try {
-                        emitter.send(SseEmitter.event().data(chunk));
+                        emitter.send(SseEmitter.event().data(Map.of("text", chunk)));
                     } catch (Exception ignored) {}
                 });
                 emitter.send(SseEmitter.event().name("done").data("[DONE]"));
