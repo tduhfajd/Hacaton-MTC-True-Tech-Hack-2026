@@ -140,6 +140,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         setRevision(updated.revision);
         lastSavedContent.current = docJson;
         onPageUpdated(updated);
+        window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
         setSaveState("saved");
         await clearDraft(page.id);
         await cachePage(updated);
@@ -637,11 +638,15 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         <button
           type="button"
           className="wl-btn wl-btn-ghost"
-          onClick={() => {
+          onClick={(e) => {
             const ed = editorRef.current;
             if (ed) {
               const md = tipTapToMarkdown(ed.getJSON() as any);
               copyMarkdown(titleRef.current, md);
+              const btn = e.currentTarget;
+              const prev = btn.textContent;
+              btn.textContent = "✓ Скопировано";
+              setTimeout(() => { btn.textContent = prev; }, 1500);
             }
           }}
           style={{ fontSize: 11 }}
@@ -679,7 +684,9 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           onClick={async () => {
             const isFav = !(page as any).favorite;
             await patchPageMeta(page.id, { favorite: isFav });
-            onPageUpdated({ ...page, favorite: isFav } as any);
+            const updated = { ...page, favorite: isFav } as any;
+            onPageUpdated(updated);
+            window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
           }}
           style={{ fontSize: 11, color: (page as any).favorite ? "var(--color-accent)" : undefined }}
           title="Избранное"
@@ -723,7 +730,9 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
             const current = (page as any).icon ?? "";
             const next = icons[(icons.indexOf(current) + 1) % icons.length];
             await patchPageMeta(page.id, { icon: next });
-            onPageUpdated({ ...page, icon: next } as any);
+            const updated = { ...page, icon: next } as any;
+            onPageUpdated(updated);
+            window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
           }}
           style={{
             fontSize: 32,

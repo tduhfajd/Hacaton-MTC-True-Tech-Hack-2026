@@ -16,6 +16,20 @@ export function Sidebar({ open }: Props) {
       .catch(() => setPages([]));
   }, [location.pathname]);
 
+  useEffect(() => {
+    const handler = (e: Event) => {
+      const updated = (e as CustomEvent).detail as PageSummary | undefined;
+      if (!updated) return;
+      setPages((prev) =>
+        prev
+          ? prev.map((p) => (p.id === updated.id ? { ...p, title: updated.title, updatedAt: updated.updatedAt, favorite: updated.favorite, icon: (updated as any).icon } : p))
+          : prev
+      );
+    };
+    window.addEventListener("wiki-page-updated", handler);
+    return () => window.removeEventListener("wiki-page-updated", handler);
+  }, []);
+
   async function handleCreate() {
     setCreating(true);
     try {
