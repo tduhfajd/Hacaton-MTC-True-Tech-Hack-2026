@@ -76,17 +76,21 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const revisionRef = useRef(revision);
   const editorRef = useRef<Editor | null>(null);
   const lastSavedContent = useRef(page.content);
+  const lastSavedTitle = useRef(page.title);
 
   titleRef.current = title;
   revisionRef.current = revision;
 
   useEffect(() => {
+    if (timer.current) { clearTimeout(timer.current); timer.current = null; }
+    if (idbTimer.current) { clearTimeout(idbTimer.current); idbTimer.current = null; }
     setTitle(page.title);
     setRevision(page.revision);
     setSaveState("saved");
     setPendingDraft(null);
     const ed = editorRef.current;
     lastSavedContent.current = ed ? JSON.stringify(ed.getJSON()) : page.content;
+    lastSavedTitle.current = page.title;
   }, [page.id, page.title, page.revision, page.content]);
 
   const persistDraftLocal = useCallback(() => {
@@ -111,7 +115,8 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
 
   const flushSave = useCallback(
     async (docJson: string) => {
-      if (docJson === lastSavedContent.current) {
+      const titleChanged = titleRef.current !== lastSavedTitle.current;
+      if (docJson === lastSavedContent.current && !titleChanged) {
         setSaveState("saved");
         return;
       }
@@ -134,11 +139,13 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           page.id,
           titleRef.current,
           docJson,
-          revisionRef.current
+          revisionRef.current,
+          collabUser.name
         );
         revisionRef.current = updated.revision;
         setRevision(updated.revision);
         lastSavedContent.current = docJson;
+        lastSavedTitle.current = updated.title;
         onPageUpdated(updated);
         window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
         setSaveState("saved");
@@ -146,15 +153,42 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         await cachePage(updated);
       } catch (e: unknown) {
         if (e instanceof Error && e.message === "conflict") {
-          setSaveState("error");
-          const fresh = await getPage(page.id);
-          onPageUpdated(fresh);
-          revisionRef.current = fresh.revision;
-          setRevision(fresh.revision);
-          setTitle(fresh.title);
-          titleRef.current = fresh.title;
-          await clearDraft(page.id);
-          alert("Конфликт версий: страница обновлена с сервера.");
+          try {
+            const fresh = await getPage(page.id);
+            revisionRef.current = fresh.revision;
+            setRevision(fresh.revision);
+            lastSavedTitle.current = fresh.title;
+
+            const retryUpdated = await savePage(
+              page.id,
+              titleRef.current,
+              docJson,
+              fresh.revision,
+              collabUser.name
+            );
+            revisionRef.current = retryUpdated.revision;
+            setRevision(retryUpdated.revision);
+            lastSavedContent.current = docJson;
+            lastSavedTitle.current = retryUpdated.title;
+            onPageUpdated(retryUpdated);
+            window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: retryUpdated }));
+            setSaveState("saved");
+            await clearDraft(page.id);
+            await cachePage(retryUpdated);
+          } catch {
+            try {
+              const fresh2 = await getPage(page.id);
+              revisionRef.current = fresh2.revision;
+              setRevision(fresh2.revision);
+              lastSavedContent.current = fresh2.content;
+              lastSavedTitle.current = fresh2.title;
+              onPageUpdated(fresh2);
+              setSaveState("saved");
+              await cachePage(fresh2);
+            } catch {
+              setSaveState("error");
+            }
+          }
         } else {
           setSaveState("error");
           console.error(e);
@@ -307,7 +341,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
             const ed = editorRef.current;
             if (!ed) return;
 
-            if (action === "from-table") {
+            const collectTables = () => {
               const tables: { tableId: string; viewId?: string; name: string }[] = [];
               ed.state.doc.descendants((node) => {
                 if (node.type.name === "embeddedTable" && node.attrs.tableId) {
@@ -318,43 +352,50 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
                   });
                 }
               });
+              return tables;
+            };
+
+            const fetchTableMarkdown = async (tables: { tableId: string; viewId?: string; name: string }[]) => {
+              const parts: string[] = [];
+              for (const t of tables) {
+                try {
+                  const [recordsResp, fields] = await Promise.all([
+                    getTableRecords(t.tableId, t.viewId),
+                    getTableFields(t.tableId),
+                  ]);
+                  const recs = recordsResp?.data?.records ?? [];
+                  const fieldNames = fields.map((f) => f.name);
+                  const colKeys = fieldNames.length > 0
+                    ? fieldNames
+                    : Array.from(new Set(recs.flatMap((r) => Object.keys(r.fields))));
+
+                  let md = `### Таблица: ${t.name}\n\n`;
+                  md += `| ${colKeys.join(" | ")} |\n`;
+                  md += `| ${colKeys.map(() => "---").join(" | ")} |\n`;
+                  for (const rec of recs) {
+                    const vals = colKeys.map((k) => {
+                      const v = rec.fields[k];
+                      if (v == null) return "";
+                      if (typeof v === "object") return JSON.stringify(v);
+                      return String(v);
+                    });
+                    md += `| ${vals.join(" | ")} |\n`;
+                  }
+                  parts.push(md);
+                } catch {
+                  parts.push(`### Таблица: ${t.name}\n\n(Ошибка загрузки данных)\n`);
+                }
+              }
+              return parts.join("\n");
+            };
+
+            if (action === "from-table") {
+              const tables = collectTables();
               if (tables.length === 0) {
                 setAiAction({ action, text: "(На странице нет встроенных таблиц MWS)" });
                 return;
               }
-              void (async () => {
-                const parts: string[] = [];
-                for (const t of tables) {
-                  try {
-                    const [recordsResp, fields] = await Promise.all([
-                      getTableRecords(t.tableId, t.viewId),
-                      getTableFields(t.tableId),
-                    ]);
-                    const recs = recordsResp?.data?.records ?? [];
-                    const fieldNames = fields.map((f) => f.name);
-                    const colKeys = fieldNames.length > 0
-                      ? fieldNames
-                      : Array.from(new Set(recs.flatMap((r) => Object.keys(r.fields))));
-
-                    let md = `### Таблица: ${t.name}\n\n`;
-                    md += `| ${colKeys.join(" | ")} |\n`;
-                    md += `| ${colKeys.map(() => "---").join(" | ")} |\n`;
-                    for (const rec of recs) {
-                      const vals = colKeys.map((k) => {
-                        const v = rec.fields[k];
-                        if (v == null) return "";
-                        if (typeof v === "object") return JSON.stringify(v);
-                        return String(v);
-                      });
-                      md += `| ${vals.join(" | ")} |\n`;
-                    }
-                    parts.push(md);
-                  } catch {
-                    parts.push(`### Таблица: ${t.name}\n\n(Ошибка загрузки данных)\n`);
-                  }
-                }
-                setAiAction({ action, text: parts.join("\n") });
-              })();
+              void fetchTableMarkdown(tables).then((md) => setAiAction({ action, text: md }));
               return;
             }
 
@@ -365,6 +406,25 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
                   ed.state.selection.to,
                   "\n"
                 );
+
+            if (text.trim()) {
+              const tables = collectTables();
+              if (tables.length > 0) {
+                void fetchTableMarkdown(tables).then((tableMd) => {
+                  setAiAction({ action, text: text + "\n\n" + tableMd });
+                });
+              } else {
+                setAiAction({ action, text });
+              }
+              return;
+            }
+
+            const tables = collectTables();
+            if (tables.length > 0) {
+              void fetchTableMarkdown(tables).then((md) => setAiAction({ action, text: md }));
+              return;
+            }
+
             setAiAction({ action, text });
           },
         }),
@@ -556,79 +616,43 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         </div>
       )}
 
-      {/* Status bar */}
+      {/* Compact status line — Design Kit style */}
       <div
         style={{
           display: "flex",
           alignItems: "center",
-          gap: 10,
-          flexWrap: "wrap",
-          marginBottom: 16,
-          padding: "8px 12px",
-          background: "var(--color-bg-secondary)",
-          borderRadius: "var(--radius-lg)",
+          gap: 8,
+          marginBottom: 8,
+          padding: "6px 0",
           fontSize: 12,
+          color: "var(--color-text-tertiary)",
         }}
       >
-        {/* Save status */}
-        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-          <span
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              background: statusColor,
-              display: "inline-block",
-              flexShrink: 0,
-            }}
-          />
-          <span style={{ color: "var(--color-text-secondary)" }}>{statusLabel}</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: statusColor, display: "inline-block", flexShrink: 0 }} />
+          <span>{statusLabel}</span>
+        </div>
+        <span>·</span>
+        <span>rev {revision}</span>
+        <span>·</span>
+        <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
+          <span style={{ width: 6, height: 6, borderRadius: "50%", background: collabColor, display: "inline-block", flexShrink: 0 }} />
+          <span>{collabStatus === "connected" ? "Collab онлайн" : collabStatus === "connecting" ? "Подключение…" : "Collab offline"}</span>
         </div>
 
-        <span style={{ color: "var(--color-border)" }}>·</span>
-        <span style={{ color: "var(--color-text-tertiary)" }}>rev {revision}</span>
-
-        {/* Collab status */}
-        <span style={{ color: "var(--color-border)" }}>·</span>
-        <div style={{ display: "flex", alignItems: "center", gap: 5 }}>
-          <span
-            style={{
-              width: 6,
-              height: 6,
-              borderRadius: "50%",
-              background: collabColor,
-              display: "inline-block",
-              flexShrink: 0,
-            }}
-          />
-          <span style={{ color: "var(--color-text-secondary)" }}>
-            {collabStatus === "connected" ? "Collab онлайн" : collabStatus === "connecting" ? "Подключение…" : "Collab offline"}
-          </span>
-        </div>
-
-        {/* Peer avatars */}
         {peers.length > 0 && (
           <>
-            <span style={{ color: "var(--color-border)" }}>·</span>
+            <span>·</span>
             <div style={{ display: "flex", alignItems: "center" }}>
               {peers.map((p) => (
                 <span
                   key={p.clientId}
                   title={p.name}
                   style={{
-                    width: 22,
-                    height: 22,
-                    borderRadius: "50%",
-                    background: p.color,
-                    border: "2px solid var(--color-bg-primary)",
-                    boxShadow: "0 0 0 1px var(--color-border)",
-                    fontSize: 10,
-                    color: "#fff",
-                    display: "inline-flex",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    fontWeight: 700,
-                    marginLeft: -4,
+                    width: 20, height: 20, borderRadius: "50%", background: p.color,
+                    border: "2px solid var(--color-bg-primary)", fontSize: 9, color: "#fff",
+                    display: "inline-flex", alignItems: "center", justifyContent: "center",
+                    fontWeight: 700, marginLeft: -4,
                   }}
                 >
                   {p.name.slice(0, 1).toUpperCase()}
@@ -638,96 +662,53 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           </>
         )}
 
-        <span style={{ flex: 1, minWidth: 8 }} />
+        <span style={{ flex: 1 }} />
 
-        <button
-          type="button"
-          className="wl-btn wl-btn-ghost"
-          onClick={(e) => {
-            const ed = editorRef.current;
-            if (ed) {
-              const md = tipTapToMarkdown(ed.getJSON() as any);
-              copyMarkdown(titleRef.current, md);
-              const btn = e.currentTarget;
-              const prev = btn.textContent;
-              btn.textContent = "✓ Скопировано";
-              setTimeout(() => { btn.textContent = prev; }, 1500);
-            }
-          }}
-          style={{ fontSize: 11 }}
-          title="Скопировать как Markdown"
-        >
-          📋 MD
-        </button>
-        <button
-          type="button"
-          className="wl-btn wl-btn-ghost"
-          onClick={() => {
-            const ed = editorRef.current;
-            if (ed) {
-              const md = tipTapToMarkdown(ed.getJSON() as any);
-              downloadMarkdown(titleRef.current, md);
-            }
-          }}
-          style={{ fontSize: 11 }}
-          title="Скачать как Markdown"
-        >
-          ↓ MD
-        </button>
-        <button
-          type="button"
-          className="wl-btn wl-btn-ghost"
-          onClick={() => exportPdf(titleRef.current)}
-          style={{ fontSize: 11 }}
-          title="Экспорт в PDF"
-        >
-          ↓ PDF
-        </button>
-        <button
-          type="button"
-          className="wl-btn wl-btn-ghost"
-          onClick={async () => {
-            const isFav = !(page as any).favorite;
-            await patchPageMeta(page.id, { favorite: isFav });
-            const updated = { ...page, favorite: isFav } as any;
-            onPageUpdated(updated);
-            window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
-          }}
-          style={{ fontSize: 11, color: (page as any).favorite ? "var(--color-accent)" : undefined }}
-          title="Избранное"
-        >
+        <button type="button" className="wl-btn wl-btn-ghost" onClick={async () => {
+          const isFav = !(page as any).favorite;
+          await patchPageMeta(page.id, { favorite: isFav });
+          const updated = { ...page, favorite: isFav } as any;
+          onPageUpdated(updated);
+          window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
+        }} style={{ fontSize: 11, color: (page as any).favorite ? "var(--color-accent)" : undefined }} title="Избранное">
           {(page as any).favorite ? "★" : "☆"}
         </button>
-        <button
-          type="button"
-          className="wl-btn wl-btn-ghost"
-          onClick={() => setHelpOpen(true)}
-          style={{ fontSize: 11 }}
-        >
-          ⌨ Горячие клавиши
-        </button>
+
+        <button type="button" className="wl-btn wl-btn-ghost" onClick={(e) => {
+          const ed = editorRef.current;
+          if (ed) {
+            const md = tipTapToMarkdown(ed.getJSON() as any);
+            copyMarkdown(titleRef.current, md);
+            const btn = e.currentTarget;
+            const prev = btn.textContent;
+            btn.textContent = "✓";
+            setTimeout(() => { btn.textContent = prev; }, 1500);
+          }
+        }} style={{ fontSize: 11 }} title="Скопировать как Markdown">📋 MD</button>
+
+        <button type="button" className="wl-btn wl-btn-ghost" onClick={() => {
+          const ed = editorRef.current;
+          if (ed) { downloadMarkdown(titleRef.current, tipTapToMarkdown(ed.getJSON() as any)); }
+        }} style={{ fontSize: 11 }} title="Скачать Markdown">↓ MD</button>
+
+        <button type="button" className="wl-btn wl-btn-ghost" onClick={() => exportPdf(titleRef.current)} style={{ fontSize: 11 }} title="PDF">↓ PDF</button>
+
+        <button type="button" className="wl-btn wl-btn-ghost" onClick={() => setHelpOpen(true)} style={{ fontSize: 11 }} title="Горячие клавиши">⌨</button>
+
         {onDeleted && (
-          <button
-            type="button"
-            className="wl-btn wl-btn-ghost"
-            onClick={async () => {
-              if (!confirm("Удалить страницу? Это действие необратимо.")) return;
-              await deletePage(page.id);
-              onDeleted();
-            }}
-            style={{ fontSize: 11, color: "var(--color-error)" }}
-            title="Удалить страницу"
-          >
-            🗑
-          </button>
+          <button type="button" className="wl-btn wl-btn-ghost" onClick={async () => {
+            if (!confirm("Удалить страницу? Это действие необратимо.")) return;
+            await deletePage(page.id);
+            onDeleted();
+          }} style={{ fontSize: 11, color: "var(--color-error)" }} title="Удалить">🗑</button>
         )}
       </div>
 
       {/* Cover */}
       <PageCover page={page} onPageUpdated={onPageUpdated} />
 
-      {/* Title with emoji */}
-      <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      {/* Title — Design Kit header: icon + title + description */}
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 10, marginBottom: 4 }}>
         <button
           type="button"
           onClick={async () => {
@@ -739,46 +720,36 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
             onPageUpdated(updated);
             window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
           }}
-          style={{
-            fontSize: 32,
-            background: "transparent",
-            border: "none",
-            cursor: "pointer",
-            padding: 0,
-            lineHeight: 1,
-          }}
+          style={{ fontSize: 28, background: "transparent", border: "none", cursor: "pointer", padding: 0, lineHeight: 1, marginTop: 2 }}
           title="Сменить иконку"
         >
           {(page as any).icon || "📄"}
         </button>
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => onTitleChange(e.target.value)}
-          style={{
-            flex: 1,
-            fontFamily: "var(--font-heading)",
-            fontSize: 32,
-            fontWeight: 500,
-            lineHeight: "40px",
-            padding: "4px 0",
-            border: "none",
-            borderBottom: "2px solid transparent",
-            background: "transparent",
-            color: "var(--color-text-primary)",
-            outline: "none",
-            transition: "border-color var(--transition-fast)",
-          }}
-          onFocus={(e) => {
-            e.currentTarget.style.borderBottomColor = "var(--color-accent)";
-          }}
-          onBlur={(e) => {
-            e.currentTarget.style.borderBottomColor = "transparent";
-          }}
-          placeholder="Без названия"
-        />
+        <div style={{ flex: 1 }}>
+          <input
+            type="text"
+            value={title}
+            onChange={(e) => onTitleChange(e.target.value)}
+            style={{
+              width: "100%",
+              fontFamily: "var(--font-heading)",
+              fontSize: 28,
+              fontWeight: 500,
+              lineHeight: "36px",
+              padding: 0,
+              border: "none",
+              background: "transparent",
+              color: "var(--color-text-primary)",
+              outline: "none",
+            }}
+            placeholder="Новая страница"
+          />
+          <div style={{ fontSize: 13, color: "var(--color-text-tertiary)", marginTop: 2 }}>
+            Добавить описание
+          </div>
+        </div>
       </div>
-      <div style={{ height: 20 }} />
+      <div style={{ height: 12 }} />
 
       {/* Editor */}
       <div

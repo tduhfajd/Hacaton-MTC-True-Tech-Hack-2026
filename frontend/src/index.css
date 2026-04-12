@@ -14,6 +14,11 @@
   --color-accent: #ff0032;          /* MTS Red — Controls/Light/Primary Active */
   --color-accent-hover: #e0002d;
 
+  --color-violet: #6b5ce7;          /* Design Kit: comments, versions, secondary interactive */
+  --color-violet-hover: #5a4bd6;
+  --color-violet-bg: #f0eeff;
+  --color-violet-border: #d4cffc;
+
   --color-bg-primary: #ffffff;
   --color-bg-secondary: #f5f7fa;    /* toolbar, sidebar */
   --color-bg-tertiary: #f0f1f3;     /* button bg in toolbar */

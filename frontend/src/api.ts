@@ -107,12 +107,13 @@ export async function savePage(
   id: string,
   title: string,
   contentJson: string,
-  expectedRevision: number
+  expectedRevision: number,
+  author?: string
 ): Promise<Page> {
   const r = await fetch(`${base}/api/pages/${id}`, {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title, content: contentJson, expectedRevision }),
+    body: JSON.stringify({ title, content: contentJson, expectedRevision, author }),
   });
   if (r.status === 409) throw new Error("conflict");
   if (!r.ok) throw new Error(await r.text());
@@ -125,6 +126,7 @@ export type VersionSummary = {
   id: string;
   revision: number;
   title: string;
+  author?: string | null;
   createdAt: string;
 };
 
@@ -246,7 +248,7 @@ export async function getGraph(): Promise<GraphData> {
 
 /* ---- AI ---- */
 
-export type AiAction = "complete" | "summarize" | "rewrite" | "translate" | "from-table" | "explain";
+export type AiAction = "complete" | "summarize" | "rewrite" | "translate" | "from-table" | "explain" | "humanize";
 
 export async function aiStatus(): Promise<{ enabled: boolean }> {
   const r = await fetch(`${base}/api/ai/status`);

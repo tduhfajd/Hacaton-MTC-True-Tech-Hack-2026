@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper } from "@tiptap/react";
-import { getTableRecords, updateTableRow } from "../../api";
+import { getTableRecords, getTableFields, updateTableRow } from "../../api";
 
 type RecordRow = { recordId?: string; fields: Record<string, unknown> };
 type SortDir = "asc" | "desc" | null;
@@ -20,6 +20,7 @@ export function EmbeddedTableView({ node }: NodeViewProps) {
   const [filterVal, setFilterVal] = useState("");
   const [editCell, setEditCell] = useState<{ row: number; col: string } | null>(null);
   const [editValue, setEditValue] = useState("");
+  const [fieldOrder, setFieldOrder] = useState<string[]>([]);
   const editRef = useRef<HTMLInputElement>(null);
   const lastLoad = useRef(0);
 
@@ -28,9 +29,15 @@ export function EmbeddedTableView({ node }: NodeViewProps) {
     setLoading(true);
     setErr(null);
     try {
-      const json = await getTableRecords(tableId, viewId || undefined);
+      const [json, fields] = await Promise.all([
+        getTableRecords(tableId, viewId || undefined),
+        getTableFields(tableId).catch(() => []),
+      ]);
       const recs = (json?.data?.records ?? []) as RecordRow[];
       setRecords(recs);
+      if (fields.length > 0) {
+        setFieldOrder(fields.map((f) => f.name));
+      }
       lastLoad.current = Date.now();
     } catch (e) {
       setErr(e instanceof Error ? e.message : String(e));
@@ -50,7 +57,7 @@ export function EmbeddedTableView({ node }: NodeViewProps) {
     return () => window.removeEventListener("focus", onFocus);
   }, [load]);
 
-  const columns = collectColumns(records);
+  const columns = fieldOrder.length > 0 ? fieldOrder : collectColumns(records);
 
   let displayRecords = [...records];
   if (filterCol && filterVal) {

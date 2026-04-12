@@ -62,14 +62,15 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
       <h3
         style={{
           margin: "0 0 10px",
-          fontSize: 12,
+          fontSize: 14,
           fontWeight: 600,
-          color: "var(--color-text-tertiary)",
-          textTransform: "uppercase",
-          letterSpacing: "0.5px",
+          color: "var(--color-text-primary)",
+          display: "flex",
+          alignItems: "center",
+          gap: 6,
         }}
       >
-        История версий
+        <span style={{ color: "var(--color-violet)" }}>⏱</span> Машина времени
       </h3>
 
       {items === null && (
@@ -96,7 +97,7 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
                 style={{
                   width: "100%",
                   textAlign: "left",
-                  padding: "8px 10px",
+                  padding: "10px 12px",
                   border: "none",
                   borderRadius: "var(--radius-md)",
                   background: "transparent",
@@ -104,13 +105,26 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
                   fontSize: 13,
                   color: "var(--color-text-primary)",
                   transition: "background var(--transition-fast)",
+                  borderLeft: "3px solid var(--color-violet)",
                 }}
-                onMouseOver={(e) => { e.currentTarget.style.background = "var(--color-bg-secondary)"; }}
+                onMouseOver={(e) => { e.currentTarget.style.background = "var(--color-violet-bg)"; }}
                 onMouseOut={(e) => { e.currentTarget.style.background = "transparent"; }}
               >
-                <div style={{ fontWeight: 500 }}>rev {v.revision}</div>
-                <div style={{ fontSize: 11, color: "var(--color-text-tertiary)", marginTop: 2 }}>
-                  {new Date(v.createdAt).toLocaleString("ru-RU")}
+                <div style={{ fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
+                  {v.author && (
+                    <span style={{
+                      width: 18, height: 18, borderRadius: "50%", background: "var(--color-violet)",
+                      color: "#fff", fontSize: 9, fontWeight: 700, display: "inline-flex",
+                      alignItems: "center", justifyContent: "center", flexShrink: 0,
+                    }}>{v.author.slice(0, 1).toUpperCase()}</span>
+                  )}
+                  <span style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                    {v.author || "Система"}
+                  </span>
+                </div>
+                <div style={{ fontSize: 11, color: "var(--color-text-tertiary)", marginTop: 3, display: "flex", justifyContent: "space-between" }}>
+                  <span>{new Date(v.createdAt).toLocaleString("ru-RU")}</span>
+                  <span style={{ color: "var(--color-violet)" }}>rev {v.revision}</span>
                 </div>
               </button>
             </li>
@@ -136,7 +150,7 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
             >
               ← Назад
             </button>
-            <span style={{ fontSize: 12, color: "var(--color-text-tertiary)" }}>
+            <span style={{ fontSize: 12, color: "var(--color-violet)", fontWeight: 500 }}>
               rev {selected.revision}
             </span>
           </div>
@@ -157,9 +171,18 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
               fontSize: 11,
               color: "var(--color-text-tertiary)",
               marginBottom: 10,
+              display: "flex",
+              gap: 6,
+              alignItems: "center",
             }}
           >
-            {new Date(selected.createdAt).toLocaleString("ru-RU")}
+            <span>{new Date(selected.createdAt).toLocaleString("ru-RU")}</span>
+            {selected.author && (
+              <>
+                <span>·</span>
+                <span style={{ color: "var(--color-violet)" }}>{selected.author}</span>
+              </>
+            )}
           </div>
 
           <div
@@ -200,12 +223,22 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
 
           <button
             type="button"
-            className="wl-btn wl-btn-primary"
+            className="wl-btn"
             onClick={handleRestore}
             disabled={restoring}
-            style={{ marginTop: 10, width: "100%", fontSize: 13 }}
+            style={{
+              marginTop: 10,
+              width: "100%",
+              fontSize: 13,
+              background: "var(--color-violet)",
+              color: "#fff",
+              padding: "8px 20px",
+              height: 36,
+            }}
+            onMouseOver={(e) => { if (!restoring) e.currentTarget.style.background = "var(--color-violet-hover)"; }}
+            onMouseOut={(e) => { e.currentTarget.style.background = "var(--color-violet)"; }}
           >
-            {restoring ? "Восстановление…" : "Восстановить эту версию"}
+            {restoring ? "Восстановление…" : "Восстановить версию"}
           </button>
         </div>
       )}

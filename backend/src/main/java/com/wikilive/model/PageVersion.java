@@ -27,6 +27,9 @@ public class PageVersion {
     @Column(nullable = false)
     private int revision;
 
+    @Column(length = 200)
+    private String author;
+
     @Column(name = "created_at", nullable = false)
     private Instant createdAt;
 
@@ -46,6 +49,8 @@ public class PageVersion {
     public void setContent(String content) { this.content = content; }
     public int getRevision() { return revision; }
     public void setRevision(int revision) { this.revision = revision; }
+    public String getAuthor() { return author; }
+    public void setAuthor(String author) { this.author = author; }
     public Instant getCreatedAt() { return createdAt; }
     public void setCreatedAt(Instant createdAt) { this.createdAt = createdAt; }
 }

@@ -1,5 +1,5 @@
 import { useParams, useNavigate } from "react-router-dom";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { getPage, type Page } from "../api";
 import { getCachedPage, cachePage } from "../lib/draftStore";
@@ -19,12 +19,23 @@ export function PageEditorView() {
   const [editorInstance, setEditorInstance] = useState<Editor | null>(null);
   const navigate = useNavigate();
 
-  const loadPage = useCallback(() => {
+  const idRef = useRef(id);
+  idRef.current = id;
+
+  const handlePageUpdated = useCallback((updated: Page) => {
+    if (updated.id !== idRef.current) return;
+    setPage(updated);
+  }, []);
+
+  useEffect(() => {
     if (!id) return;
+    let cancelled = false;
+    setPage(null);
     setErr(null);
 
     getCachedPage(id).then((cached) => {
-      if (cached && !page) {
+      if (cancelled) return;
+      if (cached) {
         const { _cachedAt: _, ...rest } = cached;
         setPage(rest);
       }
@@ -32,15 +43,17 @@ export function PageEditorView() {
 
     getPage(id)
       .then((fresh) => {
+        if (cancelled) return;
         setPage(fresh);
         void cachePage(fresh);
       })
       .catch((e) => {
-        if (!page) setErr(String(e.message));
+        if (cancelled) return;
+        setErr(String(e.message));
       });
-  }, [id]);
 
-  useEffect(() => { setPage(null); loadPage(); }, [loadPage]);
+    return () => { cancelled = true; };
+  }, [id]);
 
   if (!id) return null;
 
@@ -52,7 +65,7 @@ export function PageEditorView() {
     );
   }
 
-  if (!page) {
+  if (!page || page.id !== id) {
     return <EditorSkeleton />;
   }
 
@@ -67,7 +80,7 @@ export function PageEditorView() {
       }}
     >
       <div style={{ flex: 1, minWidth: 0 }}>
-        <PageEditor page={page} onPageUpdated={setPage} onEditorReady={setEditorInstance} onDeleted={() => navigate("/")} />
+        <PageEditor key={page.id} page={page} onPageUpdated={handlePageUpdated} onEditorReady={setEditorInstance} onDeleted={() => navigate("/")} />
       </div>
 
       {/* Right sidebar with tabs */}
@@ -111,7 +124,7 @@ export function PageEditorView() {
               pageId={page.id}
               currentRevision={page.revision}
               onRestored={(restored) => {
-                setPage(restored);
+                handlePageUpdated(restored);
                 void cachePage(restored);
                 if (editorInstance) {
                   try {

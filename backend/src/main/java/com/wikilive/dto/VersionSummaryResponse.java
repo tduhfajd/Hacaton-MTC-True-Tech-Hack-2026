@@ -8,9 +8,10 @@ public record VersionSummaryResponse(
         UUID id,
         int revision,
         String title,
+        String author,
         Instant createdAt
 ) {
     public static VersionSummaryResponse from(PageVersion v) {
-        return new VersionSummaryResponse(v.getId(), v.getRevision(), v.getTitle(), v.getCreatedAt());
+        return new VersionSummaryResponse(v.getId(), v.getRevision(), v.getTitle(), v.getAuthor(), v.getCreatedAt());
     }
 }

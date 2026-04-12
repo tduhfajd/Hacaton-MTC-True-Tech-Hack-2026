@@ -26,20 +26,42 @@ const btnStyle = (active: boolean): React.CSSProperties => ({
 
 export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
   const [linkInput, setLinkInput] = useState<string | null>(null);
+  const [linkLabel, setLinkLabel] = useState("");
+  const [linkNewTab, setLinkNewTab] = useState(false);
 
   if (!editor) return null;
 
-  function setLink(url: string) {
+  function applyLink() {
+    const url = linkInput ?? "";
     if (url.trim()) {
       const href = url.startsWith("http") ? url : `https://${url}`;
-      editor!.chain().focus().setMark("link", { href }).run();
+      const attrs: Record<string, unknown> = { href };
+      if (linkNewTab) attrs.target = "_blank";
+      if (linkLabel.trim()) {
+        editor!.chain().focus().deleteSelection().insertContent({
+          type: "text",
+          text: linkLabel.trim(),
+          marks: [{ type: "link", attrs }],
+        }).run();
+      } else {
+        editor!.chain().focus().setMark("link", attrs).run();
+      }
     } else {
       editor!.chain().focus().unsetMark("link").run();
     }
     setLinkInput(null);
+    setLinkLabel("");
+    setLinkNewTab(false);
+  }
+
+  function cancelLink() {
+    setLinkInput(null);
+    setLinkLabel("");
+    setLinkNewTab(false);
   }
 
   return (
+    <>
     <BubbleMenu
       editor={editor}
       tippyOptions={{ duration: 120, placement: "top" }}
@@ -81,42 +103,22 @@ export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
           {"</>"}
         </button>
         <span style={{ width: 1, background: "var(--color-border)", margin: "4px 2px", alignSelf: "stretch" }} />
-        {linkInput !== null ? (
-          <input
-            autoFocus
-            placeholder="URL…"
-            value={linkInput}
-            onChange={(e) => setLinkInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter") setLink(linkInput);
-              if (e.key === "Escape") setLinkInput(null);
-            }}
-            onBlur={() => setLink(linkInput)}
-            style={{
-              width: 140,
-              fontSize: 12,
-              padding: "2px 6px",
-              border: "1px solid var(--color-accent)",
-              borderRadius: "var(--radius-sm)",
-              outline: "none",
-            }}
-          />
-        ) : (
-          <button
-            type="button"
-            style={btnStyle(editor.isActive("link"))}
-            onClick={() => {
-              if (editor.isActive("link")) {
-                editor.chain().focus().unsetMark("link").run();
-              } else {
-                setLinkInput("");
-              }
-            }}
-            title="Ссылка"
-          >
-            🔗
-          </button>
-        )}
+        <button
+          type="button"
+          style={btnStyle(editor.isActive("link"))}
+          onClick={() => {
+            if (editor.isActive("link")) {
+              editor.chain().focus().unsetMark("link").run();
+            } else {
+              setLinkInput("");
+              setLinkLabel("");
+              setLinkNewTab(false);
+            }
+          }}
+          title="Ссылка"
+        >
+          🔗
+        </button>
         {onComment && (
           <button
             type="button"
@@ -154,5 +156,37 @@ export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
         )}
       </div>
     </BubbleMenu>
+
+      {linkInput !== null && (
+        <div style={{
+          position: "fixed", inset: 0, zIndex: 9999,
+          display: "flex", alignItems: "center", justifyContent: "center",
+          background: "rgba(29,32,35,0.3)",
+        }} onClick={(e) => { if (e.target === e.currentTarget) cancelLink(); }}>
+          <div style={{
+            background: "var(--color-bg-primary)", borderRadius: "var(--radius-xl)",
+            boxShadow: "var(--shadow-md)", padding: 20, width: 340,
+          }}>
+            <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 14, color: "var(--color-text-primary)" }}>
+              Вставить ссылку
+            </div>
+            <label style={{ fontSize: 12, color: "var(--color-text-secondary)", display: "block", marginBottom: 4 }}>Label</label>
+            <input className="wl-input" value={linkLabel} onChange={(e) => setLinkLabel(e.target.value)} placeholder="Текст ссылки" style={{ width: "100%", marginBottom: 12 }} />
+            <label style={{ fontSize: 12, color: "var(--color-text-secondary)", display: "block", marginBottom: 4 }}>URL</label>
+            <input autoFocus className="wl-input" value={linkInput} onChange={(e) => setLinkInput(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") applyLink(); if (e.key === "Escape") cancelLink(); }}
+              placeholder="https://..." style={{ width: "100%", marginBottom: 12 }} />
+            <label style={{ display: "flex", alignItems: "center", gap: 6, fontSize: 13, color: "var(--color-text-secondary)", marginBottom: 16, cursor: "pointer" }}>
+              <input type="checkbox" checked={linkNewTab} onChange={(e) => setLinkNewTab(e.target.checked)} />
+              Открывать в новой вкладке
+            </label>
+            <div style={{ display: "flex", gap: 8 }}>
+              <button type="button" className="wl-btn wl-btn-primary" onClick={applyLink} style={{ flex: 1 }}>Кнопка</button>
+              <button type="button" className="wl-btn wl-btn-secondary" onClick={cancelLink} style={{ flex: 1 }}>Кнопка</button>
+            </div>
+          </div>
+        </div>
+      )}
+    </>
   );
 }

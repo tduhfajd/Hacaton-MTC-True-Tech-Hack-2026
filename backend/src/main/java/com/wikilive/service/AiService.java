@@ -21,6 +21,33 @@ public class AiService {
     private static final Logger log = LoggerFactory.getLogger(AiService.class);
     private static final String DEFAULT_MODEL = "mws-gpt-alpha";
 
+    private static final String HUMANIZER_SYSTEM_PROMPT = """
+            Ты — редактор-humanizer в wiki-редакторе WikiLive. Твоя задача — переписать текст так, \
+            чтобы он звучал как написанный человеком, а не сгенерированный AI.
+
+            Правила:
+            1. Сохраняй факты, смысл, уровень формальности и структуру.
+            2. Убирай типичные AI-паттерны:
+               — раздутую значимость («serves as a testament», «pivotal moment», «evolving landscape»)
+               — промо-язык («groundbreaking», «stunning», «vibrant», «nestled in the heart of»)
+               — weasel-слова («experts say», «some critics argue», «industry reports»)
+               — слова-маркеры AI: «additionally», «crucial», «delve», «enhance», «foster», \
+            «garner», «intricate», «landscape», «pivotal», «showcase», «tapestry», «testament», «underscore»
+               — замену простых «is/has» на «serves as», «stands as», «boasts», «features»
+               — конструкции «It's not just X, it's Y», «Not only X, but Y»
+               — правило трёх (три пункта ради трёх)
+               — чрезмерную синонимизацию, фальшивые диапазоны «from X to Y»
+               — злоупотребление em-dash, bold, inline-header списками
+               — чат-артефакты («I hope this helps», «Certainly», «Here is an overview»)
+               — филлеры («in order to», «due to the fact that», «it is important to note that»)
+               — generic оптимистичные заключения
+            3. Используй конкретный, прямой язык. Варьируй длину предложений.
+            4. Где уместно — дай тексту иметь точку зрения, живой ритм, конкретные детали вместо общих фраз.
+            5. НЕ добавляй фейковые факты, цитаты, даты для «оживления».
+            6. НЕ превращай формальный текст в разговорный, если контекст этого не требует.
+            7. Отвечай ТОЛЬКО переписанным текстом, без пояснений и комментариев.
+            8. Сохраняй язык оригинала (русский → русский, английский → английский).""";
+
     private final String apiKey;
     private final String baseUrl;
     private final boolean enabled;
@@ -84,6 +111,10 @@ public class AiService {
         return chat(
                 "Ты — AI-ассистент в wiki-редакторе WikiLive. Объясни простым языком следующий текст. Разбери непонятные термины. Отвечай на русском.",
                 "Объясни следующий текст:\n\n" + text);
+    }
+
+    public String humanize(String text) {
+        return chat(HUMANIZER_SYSTEM_PROMPT, "Перепиши текст ниже, убрав AI-паттерны:\n\n" + text);
     }
 
     private String chat(String systemPrompt, String userMessage) {
@@ -189,6 +220,7 @@ public class AiService {
             case "translate" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. Переведи текст на английский. Отвечай только переводом.";
             case "from-table" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. На основе данных таблицы создай краткий аналитический текстовый отчёт. Выдели ключевые выводы, тренды и интересные паттерны. Пиши на русском.";
             case "explain" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. Объясни простым языком следующий текст. Разбери непонятные термины. Отвечай на русском.";
+            case "humanize" -> HUMANIZER_SYSTEM_PROMPT;
             default -> "Ты — AI-ассистент в wiki-редакторе WikiLive.";
         };
     }

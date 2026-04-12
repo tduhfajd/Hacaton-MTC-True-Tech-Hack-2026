@@ -61,6 +61,12 @@ public class AiController {
         return new AiResponse(ai.explain(req.text()));
     }
 
+    @PostMapping("/humanize")
+    public AiResponse humanize(@RequestBody AiRequest req) {
+        requireEnabled();
+        return new AiResponse(ai.humanize(req.text()));
+    }
+
     @PostMapping(value = "/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody AiRequest req) {
         requireEnabled();

@@ -144,5 +144,6 @@ function actionLabel(a: AiAction): string {
     case "translate": return "Перевод";
     case "from-table": return "Отчёт по таблице";
     case "explain": return "Объяснение";
+    case "humanize": return "Humanizer";
   }
 }

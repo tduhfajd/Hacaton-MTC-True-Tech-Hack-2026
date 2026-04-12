@@ -5,7 +5,7 @@ import { PluginKey } from "@tiptap/pm/state";
 import tippy, { type Instance } from "tippy.js";
 import { SlashMenu, type SlashMenuItem } from "../SlashMenu";
 
-export type AiSlashAction = "complete" | "summarize" | "rewrite" | "translate" | "from-table" | "explain";
+export type AiSlashAction = "complete" | "summarize" | "rewrite" | "translate" | "from-table" | "explain" | "humanize";
 
 export type SlashCommandOptions = {
   onInsertTable: () => void;
@@ -130,6 +130,11 @@ function buildSlashItems(
       title: "AI: Объяснить",
       description: "/ai explain — объяснить выделенный текст",
       run: () => onAiAction("explain"),
+    },
+    {
+      title: "AI: Humanizer",
+      description: "/ai humanize — убрать AI-шаблоны, сделать текст живым",
+      run: () => onAiAction("humanize"),
     },
   ];
   return all.filter(

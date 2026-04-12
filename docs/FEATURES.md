@@ -67,7 +67,7 @@
 
 **Реализация:**
 - `SlashCommand` — TipTap Extension на базе `@tiptap/suggestion`
-- 20+ команд: H1–H3, маркированный/нумерованный список, цитата, разделитель, блок кода, inline-код, callout (4 типа), таблица MWS, ссылка на страницу, AI (6 действий)
+- 20+ команд: H1–H3, маркированный/нумерованный список, цитата, разделитель, блок кода, inline-код, callout (4 типа), таблица MWS, ссылка на страницу, AI (7 действий, включая Humanizer)
 - Фильтрация по вводу (fuzzy match по title и description)
 - `tippy.js` для позиционирования popup
 
@@ -187,7 +187,32 @@ CRUD API с привязкой к text range (from/to). Sidebar-панель: с
 
 ### X4: AI-ассистент (MWS GPT)
 
-6 операций: complete, summarize, rewrite, translate, from-table, explain. **SSE streaming** — ответ появляется посимвольно с курсором `▌`. Интеграция: slash-menu (`/ai`) + bubble menu (`✨ AI`). AiPanel с кнопками «Вставить» / «Отменить».
+7 операций через MWS GPT API. **SSE streaming** — ответ появляется посимвольно с курсором `▌`. Интеграция: slash-menu (`/ai`) + bubble menu (`✨ AI`). AiPanel с кнопками «Вставить» / «Отменить».
+
+| Команда | Action | Описание |
+|---------|--------|----------|
+| AI: Продолжить | `complete` | Дописывает текст, сохраняя стиль и тему |
+| AI: Саммари | `summarize` | Краткое содержание страницы или выделенного текста |
+| AI: Переписать | `rewrite` | Улучшает стиль, исправляет ошибки |
+| AI: Перевод | `translate` | Перевод текста на другой язык |
+| AI: Отчёт по таблице | `from-table` | Аналитический текст на основе данных встроенных MWS-таблиц |
+| AI: Объяснить | `explain` | Объяснение сложного текста простым языком |
+| AI: Humanizer | `humanize` | Убирает признаки AI-генерации, делает текст живым и естественным |
+
+#### Humanizer
+
+Функция на основе методологии [WikiProject AI Cleanup](https://en.wikipedia.org/wiki/Wikipedia:WikiProject_AI_Cleanup). Переписывает текст, убирая типичные AI-паттерны:
+
+- **Раздутая значимость** — «serves as a testament», «pivotal moment», «evolving landscape»
+- **Промо-язык** — «groundbreaking», «stunning», «vibrant», «nestled in the heart of»
+- **Weasel-слова** — «experts say», «some critics argue», «industry reports»
+- **AI-маркеры** — «additionally», «crucial», «delve», «enhance», «foster», «tapestry», «underscore»
+- **Замена простых глаголов** — «serves as» / «stands as» / «boasts» вместо «is» / «has»
+- **Чат-артефакты** — «I hope this helps», «Certainly», «Here is an overview»
+- **Филлеры** — «in order to», «due to the fact that», «it is important to note that»
+- **Generic заключения** — вместо конкретного вывода — шаблонный оптимизм
+
+Сохраняет факты, смысл и язык оригинала. Не добавляет фейковых деталей. Работает на русском и английском.
 
 ### X8: Экспорт
 
