@@ -204,6 +204,8 @@ sequenceDiagram
 
 ### AI-ассистент (SSE streaming)
 
+7 действий: `complete`, `summarize`, `rewrite`, `translate`, `from-table`, `explain`, `humanize`.
+
 ```mermaid
 sequenceDiagram
     participant U as Пользователь
@@ -223,6 +225,8 @@ sequenceDiagram
     BE-->>FE: event: done
     FE->>U: Кнопки «Вставить» / «Закрыть»
 ```
+
+**Humanizer** (`action: "humanize"`) использует расширенный system prompt с 20+ правилами удаления AI-паттернов (inflated significance, promo language, weasel words, AI vocabulary markers, chat artifacts, fillers). Основан на методологии WikiProject AI Cleanup.
 
 ### Ссылки и обратные ссылки
 

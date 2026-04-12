@@ -6,5 +6,6 @@ import jakarta.validation.constraints.Size;
 public record PageUpdateRequest(
         @Size(max = 500) String title,
         @NotNull String content,
-        @NotNull Integer expectedRevision
+        @NotNull Integer expectedRevision,
+        String author
 ) {}

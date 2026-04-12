@@ -303,7 +303,7 @@ SSE (Server-Sent Events) — ответ AI стримится посимволь
 }
 ```
 
-**Доступные actions:** `complete`, `summarize`, `rewrite`, `translate`, `from-table`, `explain`
+**Доступные actions:** `complete`, `summarize`, `rewrite`, `translate`, `from-table`, `explain`, `humanize`
 
 **Response:** `text/event-stream`
 ```
@@ -317,7 +317,7 @@ data:[DONE]
 
 ### `POST /api/ai/{action}`
 
-Синхронный вариант (без стриминга). Actions: `complete`, `summarize`, `rewrite`, `translate`, `from-table`, `explain`.
+Синхронный вариант (без стриминга). Actions: `complete`, `summarize`, `rewrite`, `translate`, `from-table`, `explain`, `humanize`.
 
 **Response:** `{ "result": "Текст ответа AI" }`
 

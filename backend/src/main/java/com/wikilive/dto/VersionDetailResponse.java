@@ -10,10 +10,11 @@ public record VersionDetailResponse(
         int revision,
         String title,
         String content,
+        String author,
         Instant createdAt
 ) {
     public static VersionDetailResponse from(PageVersion v) {
         return new VersionDetailResponse(
-                v.getId(), v.getPageId(), v.getRevision(), v.getTitle(), v.getContent(), v.getCreatedAt());
+                v.getId(), v.getPageId(), v.getRevision(), v.getTitle(), v.getContent(), v.getAuthor(), v.getCreatedAt());
     }
 }

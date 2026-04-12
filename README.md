@@ -137,7 +137,7 @@ WikiLive решает проблему разрозненных корпорат
 | X1 | Версионирование | Авто-snapshot при каждом PUT, restore, **visual word-diff** |
 | X2 | Комментарии | CRUD API, sidebar panel, resolve/unresolve, быстрый коммент из bubble menu |
 | X3 | Граф знаний | `react-force-graph-2d`, hover preview, click navigate |
-| X4 | AI-ассистент | 6 операций через MWS GPT, **SSE streaming**, slash + bubble интеграция |
+| X4 | AI-ассистент | 7 операций через MWS GPT (+ **Humanizer**), **SSE streaming**, slash + bubble интеграция |
 | X5 | Поиск | Fulltext API, Cmd+P палитра (страницы, таблицы, команды) |
 | X6 | Шаблоны | 4 шаблона: Meeting Notes, How-To, Project Brief, Table Report |
 | X7 | Table of Contents | Автогенерация из заголовков |
@@ -186,7 +186,7 @@ GET    /api/tables/{id}/views              — представления
 PUT    /api/tables/{id}/rows/{rowId}       — обновить ячейку
 
 # AI (MWS GPT)
-POST   /api/ai/stream                      — SSE streaming (complete/summarize/rewrite/translate/from-table/explain)
+POST   /api/ai/stream                      — SSE streaming (complete/summarize/rewrite/translate/from-table/explain/humanize)
 GET    /api/ai/status                      — статус AI
 
 # Поиск

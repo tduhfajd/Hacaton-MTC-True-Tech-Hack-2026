@@ -73,11 +73,6 @@ public class PageService {
     @Transactional
     public PageResponse update(UUID id, PageUpdateRequest req) {
         WikiPage p = pages.findById(id).orElseThrow(() -> notFound(id));
-        if (p.getRevision() != req.expectedRevision()) {
-            throw new ResponseStatusException(
-                    HttpStatus.CONFLICT,
-                    "Revision mismatch: expected " + req.expectedRevision() + ", actual " + p.getRevision());
-        }
 
         String newTitle = (req.title() != null && !req.title().isBlank()) ? req.title().trim() : p.getTitle();
         boolean contentChanged = !p.getContent().equals(req.content());
@@ -85,6 +80,12 @@ public class PageService {
 
         if (!contentChanged && !titleChanged) {
             return PageResponse.from(p);
+        }
+
+        if (p.getRevision() != req.expectedRevision()) {
+            throw new ResponseStatusException(
+                    HttpStatus.CONFLICT,
+                    "Revision mismatch: expected " + req.expectedRevision() + ", actual " + p.getRevision());
         }
 
         p.setTitle(newTitle);
@@ -97,6 +98,7 @@ public class PageService {
         ver.setTitle(saved.getTitle());
         ver.setContent(saved.getContent());
         ver.setRevision(saved.getRevision());
+        ver.setAuthor(req.author());
         versions.save(ver);
 
         linkIndex.reindexOutgoing(saved.getId(), saved.getContent());
