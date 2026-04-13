@@ -191,6 +191,8 @@ a:hover {
   font-size: 13px;
   line-height: 20px;
   overflow-x: auto;
+  white-space: pre-wrap;
+  tab-size: 2;
 }
 
 .ProseMirror code {
@@ -199,6 +201,24 @@ a:hover {
   padding: 2px 6px;
   font-family: "JetBrains Mono", "Fira Code", "SF Mono", Menlo, monospace;
   font-size: 13px;
+}
+
+.ProseMirror pre code {
+  background: transparent;
+  border-radius: 0;
+  padding: 0;
+  color: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.ProseMirror img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 16px 0;
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-sm);
 }
 
 .ProseMirror hr {

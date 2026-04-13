@@ -8,7 +8,16 @@ import StarterKit from "@tiptap/starter-kit";
 import Placeholder from "@tiptap/extension-placeholder";
 import GlobalDragHandle from "tiptap-extension-global-drag-handle";
 import type { Page } from "../../api";
-import { getPage, savePage, deletePage, getTableRecords, getTableFields, type PageSummary, type TableSummary } from "../../api";
+import {
+  createComment,
+  getPage,
+  savePage,
+  deletePage,
+  getTableRecords,
+  getTableFields,
+  type PageSummary,
+  type TableSummary,
+} from "../../api";
 import {
   clearDraft,
   loadDraft,
@@ -19,6 +28,7 @@ import {
   type PageDraft,
 } from "../../lib/draftStore";
 import { EmbeddedTable } from "./extensions/embeddedTable";
+import { ImageBlock } from "./extensions/imageBlock";
 import { CalloutBlock } from "./extensions/calloutBlock";
 import { SlashCommand } from "./extensions/slashCommand";
 import { PagePickerModal } from "./PagePickerModal";
@@ -85,6 +95,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const editorRef = useRef<Editor | null>(null);
   const lastSavedContent = useRef(page.content);
   const lastSavedTitle = useRef(page.title);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   titleRef.current = title;
   revisionRef.current = revision;
@@ -360,10 +371,12 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           excludePageId: page.id,
         }),
         EmbeddedTable,
+        ImageBlock,
         CalloutBlock,
         SlashCommand.configure({
           onInsertTable: () => setTablePickerOpen(true),
           onInsertPageLink: () => setPageLinkPickerOpen(true),
+          onInsertImage: () => imageInputRef.current?.click(),
           onAiAction: (action: AiAction) => {
             const ed = editorRef.current;
             if (!ed) return;
@@ -483,6 +496,15 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
     onEditorReady?.(editor);
   }, [editor, onEditorReady]);
 
+  useEffect(() => {
+    if (!editor) return;
+    const t = window.setTimeout(() => {
+      if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".wl-modal")) return;
+      editor.commands.focus("end");
+    }, 80);
+    return () => window.clearTimeout(t);
+  }, [editor, page.id]);
+
   const seedCollabRef = useRef(false);
   useEffect(() => {
     seedCollabRef.current = false;
@@ -577,6 +599,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
             tableId: t.id,
             viewId: t.viewId ?? t.defaultViewId ?? null,
             viewType: t.viewType ?? "Grid",
+            displayMode: null,
             tableName: t.name,
           },
         },
@@ -584,6 +607,73 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
       ])
       .run();
     scheduleSave(JSON.stringify(ed.getJSON()));
+  }
+
+  function insertImage(src: string, alt = "") {
+    const ed = editorRef.current;
+    if (!ed || !src.trim()) return;
+    ed.chain()
+      .focus()
+      .insertContent([
+        {
+          type: "imageBlock",
+          attrs: { src: src.trim(), alt },
+        },
+        { type: "paragraph" },
+      ])
+      .run();
+    scheduleSave(JSON.stringify(ed.getJSON()));
+  }
+
+  function readImageFile(file: File) {
+    const reader = new FileReader();
+    reader.onload = () => {
+      if (typeof reader.result === "string") {
+        insertImage(reader.result, file.name);
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
+  function handleImageFiles(files: FileList | File[]) {
+    Array.from(files).forEach((file) => {
+      if (file.type.startsWith("image/")) {
+        readImageFile(file);
+      }
+    });
+  }
+
+  async function handleSelectionComment() {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const { from, to, empty } = ed.state.selection;
+    const selectedText = empty ? "" : ed.state.doc.textBetween(from, to, "\n").trim();
+    if (!selectedText) return;
+    const content = window.prompt("Комментарий:");
+    if (!content?.trim()) return;
+
+    try {
+      const created = await createComment(
+        page.id,
+        content.trim(),
+        from,
+        to,
+        collabUser.name
+      );
+      window.dispatchEvent(
+        new CustomEvent("wikilive-open-comments", {
+          detail: { pageId: page.id },
+        })
+      );
+      window.dispatchEvent(
+        new CustomEvent("wikilive-comment-created", {
+          detail: created,
+        })
+      );
+    } catch (error) {
+      console.error(error);
+      window.alert("Не удалось создать комментарий");
+    }
   }
 
   const statusColor =
@@ -796,6 +886,30 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           border: "1px solid var(--color-border)",
           transition: "box-shadow var(--transition-normal)",
         }}
+        onPasteCapture={(event) => {
+          const files = event.clipboardData?.files;
+          if (!files?.length) return;
+          const imageFiles = Array.from(files).filter((file) => file.type.startsWith("image/"));
+          if (imageFiles.length === 0) return;
+          event.preventDefault();
+          handleImageFiles(imageFiles);
+        }}
+        onDrop={(event) => {
+          const files = event.dataTransfer?.files;
+          if (!files?.length) return;
+          const imageFiles = Array.from(files).filter((file) => file.type.startsWith("image/"));
+          if (imageFiles.length === 0) return;
+          event.preventDefault();
+          handleImageFiles(imageFiles);
+        }}
+        onDragOver={(event) => {
+          const hasImage = Array.from(event.dataTransfer?.items ?? []).some((item) =>
+            item.type.startsWith("image/")
+          );
+          if (hasImage) {
+            event.preventDefault();
+          }
+        }}
       >
         {editor && (
           <>
@@ -809,25 +923,19 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
                 );
                 if (sel.trim()) setAiAction({ action: "rewrite", text: sel });
               }}
-              onComment={() => {
-                const sel = editor.state.doc.textBetween(
-                  editor.state.selection.from,
-                  editor.state.selection.to,
-                  "\n"
-                );
-                if (sel.trim()) {
-                  const text = prompt("Комментарий:");
-                  if (text) {
-                    import("../../api").then(({ createComment }) => {
-                      createComment(
-                        page.id,
-                        text,
-                        editor.state.selection.from,
-                        editor.state.selection.to,
-                      );
-                    });
-                  }
+              onComment={() => void handleSelectionComment()}
+            />
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              style={{ display: "none" }}
+              onChange={(event) => {
+                const files = event.target.files;
+                if (files?.length) {
+                  handleImageFiles(files);
                 }
+                event.currentTarget.value = "";
               }}
             />
             <EditorContent editor={editor} />

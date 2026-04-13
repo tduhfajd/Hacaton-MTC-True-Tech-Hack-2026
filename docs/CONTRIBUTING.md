@@ -60,7 +60,7 @@ src/main/java/com/wikilive/
 │   │   ├── Sidebar.tsx           # Навигация, избранное, недавние
 │   │   ├── VersionsPanel.tsx     # Версии + visual diff
 │   │   └── CommentsPanel.tsx     # Комментарии
-│   ├── SearchPalette.tsx         # Cmd+P палитра
+│   ├── SearchPalette.tsx         # Cmd+Shift+P палитра
 │   └── SlashMenu.tsx             # UI slash-меню
 ├── pages/
 │   ├── PageList.tsx              # Список страниц + шаблоны

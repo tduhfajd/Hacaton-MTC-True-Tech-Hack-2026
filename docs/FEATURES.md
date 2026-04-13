@@ -14,7 +14,7 @@
 - `SlashCommand` (TipTap Extension) — slash-menu с фильтрацией
 - `TablePickerModal` — загружает список таблиц через BFF, затем views
 - `EmbeddedTable` (TipTap Node, atom) — custom NodeView с `ReactNodeViewRenderer`
-- `EmbeddedTableView` — React-компонент с сортировкой, фильтрацией, inline-edit
+- `EmbeddedTableView` — React-компонент с сортировкой, фильтрацией, inline-edit и локальными режимами визуализации (`Таблица`, `Карточки`, `Канбан`, `Столбцы`, `Линия`, `Кольцо`)
 - `TablesProxyService` — BFF-прокси, автоматическое обнаружение таблиц из пространства
 
 ### M2: In-line автосохранение
@@ -80,7 +80,7 @@
 |-----------|----------|
 | `Cmd+S` | Принудительное сохранение |
 | `Cmd+K` | Вставка ссылки на страницу |
-| `Cmd+P` | Палитра поиска |
+| `Cmd+Shift+P` | Палитра поиска |
 | `Cmd+/` | Slash-menu в редакторе |
 | `Cmd+?` | Справка по клавишам |
 | `Cmd+B/I/U` | Bold / Italic / Underline |
@@ -137,7 +137,7 @@ React (EmbeddedTableView)
 **Техническая реализация:**
 - `embeddedTable.ts` — TipTap-нода хранит `viewType` в attrs (default: `"Grid"`)
 - `TablePickerModal.tsx` — передаёт `viewType` при выборе представления
-- `EmbeddedTableView.tsx` — условный рендеринг по `viewType`: Gallery → карточки, Kanban → доска, остальное → `<table>`
+- `EmbeddedTableView.tsx` — разделяет `viewType` (источник MWS view) и `displayMode` (локальный режим рендера в wiki); поддерживает `Таблица`, `Карточки`, `Канбан`, `Столбцы`, `Линия`, `Кольцо`
 - `detectGroupColumn()` — эвристика для Kanban: находит столбец с наименьшей долей уникальных значений (≥ 2 уникальных)
 
 ### Таблицы в пространстве MWS Tables
@@ -176,7 +176,7 @@ React (EmbeddedTableView)
 - Skeleton loading на всех компонентах
 - Анимации: fade-in, pulse, transitions
 - Bubble menu: 9 кнопок (B/I/U/S/H/Code/Link/Comment/AI)
-- Cmd+P палитра: поиск по страницам + таблицам + командам
+- Cmd+Shift+P палитра: поиск по страницам + таблицам + командам
 - Responsive sidebar с toggle
 
 ---

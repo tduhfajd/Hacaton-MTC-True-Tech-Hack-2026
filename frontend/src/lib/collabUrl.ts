@@ -10,6 +10,6 @@ export function collabWebSocketUrl(): string {
     return explicit.replace(/\/$/, "");
   }
   const ws = typeof window !== "undefined" && window.location.protocol === "https:" ? "wss:" : "ws:";
-  const host = typeof window !== "undefined" ? window.location.hostname : "localhost";
+  const host = typeof window !== "undefined" ? window.location.host : "localhost:3000";
   return `${ws}//${host}/collab/`;
 }

@@ -16,7 +16,7 @@ const rows: { keys: string; desc: string }[] = [
   { keys: "Tab", desc: "Уровень списка" },
   { keys: "/", desc: "Slash-menu команд" },
   { keys: "[[", desc: "Ссылка с автодополнением" },
-  { keys: "⌘P", desc: "Поиск страниц и таблиц" },
+  { keys: "⌘⇧P", desc: "Поиск страниц и таблиц" },
 ];
 
 export function KeyboardShortcutsModal({ open, onClose }: Props) {
