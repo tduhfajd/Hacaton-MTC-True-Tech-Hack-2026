@@ -1,15 +1,15 @@
 import { useEffect, useRef } from "react";
-import { savePage } from "../api";
+import { getPage, savePage } from "../api";
 import {
   getSyncQueue,
   removeSyncEntry,
-  clearDraft,
+  saveConflictDraft,
 } from "../lib/draftStore";
 
 /**
  * Flushes the offline sync queue when the browser goes back online.
- * Entries that succeed are removed; entries with version conflicts
- * are dropped (server version wins) and the local draft is cleared.
+ * Entries that succeed are removed. Version conflicts keep the local
+ * changes as a recoverable conflict draft instead of discarding them.
  */
 export function useOfflineSync() {
   const flushing = useRef(false);
@@ -29,11 +29,33 @@ export function useOfflineSync() {
               entry.expectedRevision,
             );
             await removeSyncEntry(entry.pageId);
-            await clearDraft(entry.pageId);
           } catch (err) {
             if (err instanceof Error && err.message === "conflict") {
+              let freshRevision: number | undefined;
+              try {
+                const fresh = await getPage(entry.pageId);
+                freshRevision = fresh.revision;
+              } catch (refreshErr) {
+                console.error("failed to fetch latest page after sync conflict", refreshErr);
+              }
+              const draft = await saveConflictDraft({
+                pageId: entry.pageId,
+                title: entry.title,
+                contentJson: entry.contentJson,
+                revision: entry.expectedRevision,
+                savedAt: entry.queuedAt,
+                serverRevision: freshRevision,
+                conflictReason: "offline-sync",
+              });
               await removeSyncEntry(entry.pageId);
-              await clearDraft(entry.pageId);
+              window.dispatchEvent(
+                new CustomEvent("wikilive-sync-conflict", {
+                  detail: {
+                    pageId: entry.pageId,
+                    draft,
+                  },
+                })
+              );
             }
           }
         }

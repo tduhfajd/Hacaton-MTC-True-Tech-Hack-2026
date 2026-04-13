@@ -40,7 +40,7 @@ public class CommentController {
     @PutMapping("/{cid}")
     public CommentResponse update(@PathVariable UUID pageId, @PathVariable UUID cid,
                                   @RequestBody CommentRequest req) {
-        Comment c = find(cid);
+        Comment c = find(pageId, cid);
         c.setContent(req.content());
         return CommentResponse.from(comments.save(c));
     }
@@ -48,18 +48,20 @@ public class CommentController {
     @DeleteMapping("/{cid}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID pageId, @PathVariable UUID cid) {
-        comments.deleteById(cid);
+        comments.delete(find(pageId, cid));
     }
 
     @PatchMapping("/{cid}/resolve")
     public CommentResponse toggleResolve(@PathVariable UUID pageId, @PathVariable UUID cid) {
-        Comment c = find(cid);
+        Comment c = find(pageId, cid);
         c.setResolved(!c.isResolved());
         return CommentResponse.from(comments.save(c));
     }
 
-    private Comment find(UUID id) {
-        return comments.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Comment not found: " + id));
+    private Comment find(UUID pageId, UUID id) {
+        return comments.findByIdAndPageId(id, pageId)
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND,
+                        "Comment " + id + " not found on page " + pageId));
     }
 }

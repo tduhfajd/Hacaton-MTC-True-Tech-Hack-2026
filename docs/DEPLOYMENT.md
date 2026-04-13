@@ -30,15 +30,16 @@ docker compose up --build
 |--------|-------|------|-------------|
 | `db` | `postgres:16-alpine` | 5432 (внутренний) | `pg_isready` |
 | `backend` | multi-stage Maven → JRE 21 Alpine | 8080 (внутренний) | `wget /actuator/health` |
-| `collab` | Node.js 20 Alpine | 1234 | — |
+| `collab` | Node.js 20 Alpine | 1234 | `wget /health` |
 | `frontend` | multi-stage npm → Nginx Alpine | **3000** | — |
 
 ### Порядок запуска
 
 1. PostgreSQL стартует и проходит healthcheck
 2. Backend ждёт `db: healthy`, запускается, применяет JPA auto-DDL
-3. Frontend и Collab стартуют параллельно
-4. Nginx проксирует `/api/*` на backend, остальное — SPA
+3. Collab стартует с файловым storage в `/data/collab` и проходит healthcheck
+4. Frontend стартует после backend/collab
+5. Nginx проксирует `/api/*` на backend, остальное — SPA
 
 ## Вариант 2: Без Docker (локальная разработка)
 
@@ -82,6 +83,14 @@ npm start
 
 WebSocket сервер на `ws://localhost:1234`.
 
+Локальный healthcheck: `http://localhost:1234/health`
+
+Для сохранения live-документов между рестартами можно задать:
+
+```bash
+COLLAB_STORE_DIR=/data/collab
+```
+
 ## Конфигурация MWS Tables
 
 ### Мок-режим (по умолчанию)
@@ -112,6 +121,7 @@ MWS_GPT_BASE_URL=https://api.gpt.mws.ru
 ```bash
 # Healthcheck
 curl http://localhost:3000/actuator/health
+curl http://localhost:1234/health
 
 # Список таблиц
 curl http://localhost:3000/api/tables
@@ -124,6 +134,8 @@ curl -X POST http://localhost:3000/api/pages \
   -H 'Content-Type: application/json' \
   -d '{"title":"Тестовая страница"}'
 ```
+
+Полный предзащитный прогон: [SMOKE-CHECKLIST.md](./SMOKE-CHECKLIST.md)
 
 ## Аутентификация пользователей
 

@@ -66,7 +66,7 @@ WikiLive решает проблему разрозненных корпорат
 |--------|------|------------|------------|
 | `frontend` | 3000 | React 18, TypeScript, Vite, TipTap 2, Y.js | SPA + Nginx reverse proxy |
 | `backend` | 8080 | Spring Boot 3.3, Java 21, JPA, PostgreSQL | REST API, BFF к MWS Tables/GPT |
-| `collab` | 1234 | Node.js 20, Hocuspocus | WebSocket CRDT-сервер |
+| `collab` | 1234 | Node.js 20, Hocuspocus | WebSocket CRDT-сервер с файловой persistence |
 | `db` | 5432 | PostgreSQL 16 | Хранение страниц, версий, ссылок, комментариев |
 
 Подробнее: [docs/architecture.md](./docs/architecture.md)
@@ -81,12 +81,12 @@ WikiLive решает проблему разрозненных корпорат
 |----|-------|-----------|
 | M1 | Вставка таблицы MWS в страницу | Slash `/table` → picker таблиц и views → `EmbeddedTable` TipTap node |
 | M2 | In-line автосохранение | Debounce 1.5 сек, индикация dirty → saving → saved |
-| M3 | Локальный кэш (IndexedDB) | Offline-first: cache-first загрузка, sync queue, `idb-keyval`, авто-восстановление при reconnect |
-| M4 | Синхронизация с бэкендом | PUT + optimistic locking (revision), 409 conflict → auto-refresh, offline queue → auto-flush |
+| M3 | Локальный кэш (IndexedDB) | Offline-first: cache-first загрузка, sync queue, `idb-keyval`, recoverable draft/conflict restore |
+| M4 | Синхронизация с бэкендом | PUT + optimistic locking (revision), offline queue → auto-flush, конфликты не стирают локальные правки |
 | M5 | Обратные ссылки (backlinks) | `LinkIndexService` + панель в sidebar |
 | M6 | Slash-menu | `/` → 20+ команд с фильтрацией: заголовки, списки, callout, код, таблица, AI |
 | M7 | Горячие клавиши | `Cmd+S/K/P/B/I/U/E`, `Cmd+Shift+H`, `Cmd+?`, `Tab` |
-| M8 | Совместное редактирование | Y.js + Hocuspocus CRDT, цветные курсоры, awareness |
+| M8 | Совместное редактирование | Y.js + Hocuspocus CRDT, цветные курсоры, awareness, persistence после рестарта collab-контейнера |
 
 ### Критерий 2: Интеграция MWS Tables (I1–I8)
 
@@ -149,6 +149,12 @@ WikiLive решает проблему разрозненных корпорат
 
 Полный список с описанием реализации: [docs/FEATURES.md](./docs/FEATURES.md)
 
+Smoke-прогон перед демо: [docs/SMOKE-CHECKLIST.md](./docs/SMOKE-CHECKLIST.md)
+
+Полный реестр пользовательских сценариев: [docs/USE-CASE-INVENTORY.md](./docs/USE-CASE-INVENTORY.md)
+
+Подробный пакет ручного тестирования для команды: [docs/MANUAL-TEST-SUITE.md](./docs/MANUAL-TEST-SUITE.md)
+
 ---
 
 ## API
@@ -176,6 +182,7 @@ GET    /api/graph                          — граф знаний (nodes + ed
 # Комментарии
 GET    /api/pages/{id}/comments            — список
 POST   /api/pages/{id}/comments            — создать
+PUT    /api/pages/{id}/comments/{cid}      — обновить текст
 PATCH  /api/pages/{id}/comments/{cid}/resolve — resolve/unresolve
 
 # MWS Tables (BFF)
@@ -194,6 +201,7 @@ GET    /api/search?q=...                   — полнотекстовый по
 
 # Мониторинг
 GET    /actuator/health                    — healthcheck
+GET    http://localhost:1234/health        — collab healthcheck
 ```
 
 ---
@@ -231,6 +239,8 @@ wikilive/
 │   ├── architecture.md         # Диаграммы, потоки данных, ADR
 │   ├── API.md                  # REST API Reference
 │   ├── FEATURES.md             # Детальное описание всех фич
+│   ├── USE-CASE-INVENTORY.md   # Полный инвентарь пользовательских сценариев
+│   ├── MANUAL-TEST-SUITE.md    # Полный набор ручных тест-кейсов
 │   ├── DEPLOYMENT.md           # Инструкция по развёртыванию
 │   └── CONTRIBUTING.md         # Гайд для разработчиков
 ├── docker-compose.yml          # Оркестрация всех сервисов
@@ -257,10 +267,10 @@ wikilive/
 | # | Решение | Обоснование |
 |---|---------|-------------|
 | ADR-001 | TipTap 2 (ProseMirror) | Зрелая extensibility, нативная привязка к Y.js, NodeViews для custom-блоков, MIT-лицензия |
-| ADR-002 | Y.js + Hocuspocus (CRDT) | Conflict-free real-time co-editing, курсоры, awareness — как в Google Docs |
+| ADR-002 | Y.js + Hocuspocus (CRDT) | Conflict-free real-time co-editing, курсоры, awareness и disk-backed collab persistence |
 | ADR-003 | Spring Boot 3 (Java 21) | Рекомендованный стек задания, JPA для persistence, удобный BFF proxy |
-| ADR-004 | BFF-прокси к MWS Tables | Токены не утекают в браузер, мок-режим для разработки, авто-обнаружение таблиц |
-| ADR-005 | IndexedDB для черновиков | Offline-first: правки не теряются при обрыве сети, восстановление при перезагрузке |
+| ADR-004 | BFF-прокси к MWS Tables | Токены не утекают в браузер, мок-режим для разработки, live discovery и explicit fallback без silent demo substitution |
+| ADR-005 | IndexedDB для черновиков | Offline-first: правки не теряются при обрыве сети, conflict drafts восстанавливаются без silent discard |
 | ADR-006 | CSS-переменные (Design Kit) | Единый источник истины из Figma, без Tailwind — меньше зависимостей |
 | ADR-007 | SSE для AI streaming | Ответ AI появляется посимвольно, а не после 10-секундного ожидания |
 | ADR-008 | Без аутентификации (локальный режим) | Проект запускается локально — один инстанс на пользователя. При серверном деплое — верификация через персональный MWS API-токен ([план](./docs/architecture.md#аутентификация-и-идентификация-пользователей)) |
