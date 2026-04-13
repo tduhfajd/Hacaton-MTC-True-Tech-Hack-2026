@@ -21,6 +21,14 @@ public class AiService {
     private static final Logger log = LoggerFactory.getLogger(AiService.class);
     private static final String DEFAULT_MODEL = "mws-gpt-alpha";
 
+    private static final String NO_CHAT_RULE = """
+            КРИТИЧЕСКИ ВАЖНО:
+            — Ты работаешь как инструмент обработки текста, НЕ как чат-бот.
+            — НИКОГДА не приглашай к диалогу, не задавай вопросов, не предлагай дополнительные услуги.
+            — НИКОГДА не пиши вступления («Вас приветствует…», «Мы предлагаем…», «Конечно!», «Вот…»).
+            — НИКОГДА не пиши заключения («Надеюсь, это помогло», «Если нужна помощь…», «Обращайтесь…»).
+            — Отвечай ТОЛЬКО готовым результатом, который можно сразу вставить в документ.""";
+
     private static final String HUMANIZER_SYSTEM_PROMPT = """
             Ты — редактор-humanizer в wiki-редакторе WikiLive. Твоя задача — переписать текст так, \
             чтобы он звучал как написанный человеком, а не сгенерированный AI.
@@ -77,40 +85,28 @@ public class AiService {
     }
 
     public String complete(String text) {
-        return chat(
-                "Ты — AI-ассистент в wiki-редакторе WikiLive. Продолжи текст пользователя естественно, сохраняя стиль и тему. Отвечай только продолжением, без вступлений.",
-                "Продолжи следующий текст:\n\n" + text);
+        return chat(getSystemPrompt("complete"), "Продолжи следующий текст:\n\n" + text);
     }
 
     public String summarize(String text) {
-        return chat(
-                "Ты — AI-ассистент в wiki-редакторе WikiLive. Создай краткое содержание (саммари) текста. Выдели ключевые тезисы. Отвечай только саммари.",
-                "Сделай саммари следующего текста:\n\n" + text);
+        return chat(getSystemPrompt("summarize"), "Сделай саммари следующего текста:\n\n" + text);
     }
 
     public String rewrite(String text) {
-        return chat(
-                "Ты — AI-ассистент в wiki-редакторе WikiLive. Перепиши текст: улучши стиль, исправь ошибки, сделай яснее. Отвечай только переписанным текстом.",
-                "Перепиши следующий текст:\n\n" + text);
+        return chat(getSystemPrompt("rewrite"), "Перепиши следующий текст:\n\n" + text);
     }
 
     public String translate(String text, String lang) {
         String targetLang = (lang != null && !lang.isBlank()) ? lang : "английский";
-        return chat(
-                "Ты — AI-ассистент в wiki-редакторе WikiLive. Переведи текст на " + targetLang + ". Отвечай только переводом.",
-                "Переведи на " + targetLang + ":\n\n" + text);
+        return chat(getSystemPrompt("translate"), "Переведи на " + targetLang + ":\n\n" + text);
     }
 
     public String fromTable(String tableData) {
-        return chat(
-                "Ты — AI-ассистент в wiki-редакторе WikiLive. На основе данных таблицы создай краткий аналитический текстовый отчёт. Выдели ключевые выводы, тренды и интересные паттерны. Пиши на русском.",
-                "Данные таблицы:\n\n" + tableData);
+        return chat(getSystemPrompt("from-table"), "Данные таблицы:\n\n" + tableData);
     }
 
     public String explain(String text) {
-        return chat(
-                "Ты — AI-ассистент в wiki-редакторе WikiLive. Объясни простым языком следующий текст. Разбери непонятные термины. Отвечай на русском.",
-                "Объясни следующий текст:\n\n" + text);
+        return chat(getSystemPrompt("explain"), "Объясни следующий текст:\n\n" + text);
     }
 
     public String humanize(String text) {
@@ -153,6 +149,66 @@ public class AiService {
             log.error("MWS GPT call failed", e);
             Thread.currentThread().interrupt();
             return "Ошибка вызова AI: " + e.getMessage();
+        }
+    }
+
+    public void chatStreamMultiTurn(String systemPrompt, String originalText,
+                                     String previousResult, String followUp,
+                                     java.util.function.Consumer<String> onChunk) {
+        if (!enabled) {
+            onChunk.accept("AI отключён — не указан MWS_GPT_API_KEY.");
+            return;
+        }
+
+        try {
+            Map<String, Object> body = new java.util.HashMap<>(Map.of(
+                    "model", DEFAULT_MODEL,
+                    "messages", List.of(
+                            Map.of("role", "system", "content", systemPrompt),
+                            Map.of("role", "user", "content", truncate(originalText, 6000)),
+                            Map.of("role", "assistant", "content", truncate(previousResult, 6000)),
+                            Map.of("role", "user", "content", truncate(followUp, 2000))),
+                    "temperature", 0.7,
+                    "max_tokens", 1500));
+            body.put("stream", true);
+
+            String json = om.writeValueAsString(body);
+
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/v1/chat/completions"))
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json))
+                    .timeout(Duration.ofSeconds(120))
+                    .build();
+
+            HttpResponse<java.io.InputStream> res = http.send(req, HttpResponse.BodyHandlers.ofInputStream());
+
+            if (res.statusCode() != 200) {
+                onChunk.accept("Ошибка AI (HTTP " + res.statusCode() + ")");
+                return;
+            }
+
+            try (var reader = new java.io.BufferedReader(new java.io.InputStreamReader(res.body(), java.nio.charset.StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (!line.startsWith("data: ")) continue;
+                    String data = line.substring(6).trim();
+                    if ("[DONE]".equals(data)) break;
+                    try {
+                        JsonNode chunk = om.readTree(data);
+                        String delta = chunk.path("choices").path(0).path("delta").path("content").asText("");
+                        if (!delta.isEmpty()) {
+                            onChunk.accept(delta);
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+
+        } catch (IOException | InterruptedException e) {
+            log.error("MWS GPT multi-turn stream failed", e);
+            Thread.currentThread().interrupt();
+            onChunk.accept("Ошибка вызова AI: " + e.getMessage());
         }
     }
 
@@ -213,16 +269,17 @@ public class AiService {
     }
 
     public String getSystemPrompt(String action) {
-        return switch (action) {
-            case "complete" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. Продолжи текст пользователя естественно, сохраняя стиль и тему. Отвечай только продолжением, без вступлений.";
-            case "summarize" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. Создай краткое содержание (саммари) текста. Выдели ключевые тезисы. Отвечай только саммари.";
-            case "rewrite" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. Перепиши текст: улучши стиль, исправь ошибки, сделай яснее. Отвечай только переписанным текстом.";
-            case "translate" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. Переведи текст на английский. Отвечай только переводом.";
-            case "from-table" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. На основе данных таблицы создай краткий аналитический текстовый отчёт. Выдели ключевые выводы, тренды и интересные паттерны. Пиши на русском.";
-            case "explain" -> "Ты — AI-ассистент в wiki-редакторе WikiLive. Объясни простым языком следующий текст. Разбери непонятные термины. Отвечай на русском.";
+        String base = switch (action) {
+            case "complete" -> "Ты — инструмент дописывания текста в wiki-редакторе WikiLive. Продолжи текст пользователя естественно, сохраняя стиль и тему. Отвечай только продолжением.";
+            case "summarize" -> "Ты — инструмент суммаризации в wiki-редакторе WikiLive. Создай краткое содержание текста. Выдели ключевые тезисы. Отвечай только саммари.";
+            case "rewrite" -> "Ты — инструмент рерайта в wiki-редакторе WikiLive. Перепиши текст: улучши стиль, исправь ошибки, сделай яснее. Отвечай только переписанным текстом.";
+            case "translate" -> "Ты — инструмент перевода в wiki-редакторе WikiLive. Переведи текст на английский. Отвечай только переводом.";
+            case "from-table" -> "Ты — инструмент аналитики в wiki-редакторе WikiLive. На основе данных таблицы создай краткий аналитический текстовый отчёт. Выдели ключевые выводы, тренды и паттерны. Пиши на русском.";
+            case "explain" -> "Ты — инструмент объяснений в wiki-редакторе WikiLive. Объясни простым языком следующий текст. Разбери непонятные термины. Отвечай на русском.";
             case "humanize" -> HUMANIZER_SYSTEM_PROMPT;
-            default -> "Ты — AI-ассистент в wiki-редакторе WikiLive.";
+            default -> "Ты — инструмент обработки текста в wiki-редакторе WikiLive.";
         };
+        return base + "\n\n" + NO_CHAT_RULE;
     }
 
     private static String truncate(String s, int maxChars) {

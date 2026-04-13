@@ -790,19 +790,19 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         <span style={{ flex: 1 }} />
 
         <button type="button" className="wl-btn wl-btn-ghost" onClick={async () => {
-          const isFav = !(page as any).favorite;
+          const isFav = !page.favorite;
           await patchPageMeta(page.id, { favorite: isFav });
-          const updated = { ...page, favorite: isFav } as any;
+          const updated = { ...page, favorite: isFav };
           onPageUpdated(updated);
           window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
-        }} style={{ fontSize: 11, color: (page as any).favorite ? "var(--color-accent)" : undefined }} title="Избранное">
-          {(page as any).favorite ? "★" : "☆"}
+        }} style={{ fontSize: 11, color: page.favorite ? "var(--color-accent)" : undefined }} title="Избранное">
+          {page.favorite ? "★" : "☆"}
         </button>
 
         <button type="button" className="wl-btn wl-btn-ghost" onClick={(e) => {
           const ed = editorRef.current;
           if (ed) {
-            const md = tipTapToMarkdown(ed.getJSON() as any);
+            const md = tipTapToMarkdown(ed.getJSON() as Parameters<typeof tipTapToMarkdown>[0]);
             copyMarkdown(titleRef.current, md);
             const btn = e.currentTarget;
             const prev = btn.textContent;
@@ -813,7 +813,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
 
         <button type="button" className="wl-btn wl-btn-ghost" onClick={() => {
           const ed = editorRef.current;
-          if (ed) { downloadMarkdown(titleRef.current, tipTapToMarkdown(ed.getJSON() as any)); }
+          if (ed) { downloadMarkdown(titleRef.current, tipTapToMarkdown(ed.getJSON() as Parameters<typeof tipTapToMarkdown>[0])); }
         }} style={{ fontSize: 11 }} title="Скачать Markdown">↓ MD</button>
 
         <button type="button" className="wl-btn wl-btn-ghost" onClick={() => exportPdf(titleRef.current)} style={{ fontSize: 11 }} title="PDF">↓ PDF</button>
@@ -838,17 +838,17 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           type="button"
           onClick={async () => {
             const icons = ["📄", "📋", "📊", "🎯", "📖", "🔥", "✨", "💡", "🚀", "📝", "🧠", "⭐"];
-            const current = (page as any).icon ?? "";
+            const current = page.icon ?? "";
             const next = icons[(icons.indexOf(current) + 1) % icons.length];
             await patchPageMeta(page.id, { icon: next });
-            const updated = { ...page, icon: next } as any;
+            const updated = { ...page, icon: next };
             onPageUpdated(updated);
             window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
           }}
           style={{ fontSize: 28, background: "transparent", border: "none", cursor: "pointer", padding: 0, lineHeight: 1, marginTop: 2 }}
           title="Сменить иконку"
         >
-          {(page as any).icon || "📄"}
+          {page.icon || "📄"}
         </button>
         <div style={{ flex: 1 }}>
           <input
@@ -980,8 +980,8 @@ function PageCover({
   page: { id: string; coverType?: string | null; coverValue?: string | null };
   onPageUpdated: (p: any) => void;
 }) {
-  const ct = (page as any).coverType as string | null | undefined;
-  const cv = (page as any).coverValue as string | null | undefined;
+  const ct = page.coverType;
+  const cv = page.coverValue;
 
   async function setCover(type: string, value: string) {
     await patchPageMeta(page.id, { coverType: type, coverValue: value });

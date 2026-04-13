@@ -35,12 +35,14 @@ docker compose up --build
 
 ### Порядок запуска
 
-1. PostgreSQL стартует и проходит healthcheck
-2. Backend ждёт `db: healthy`, запускается, применяет JPA auto-DDL
-3. Collab стартует с файловым storage в `/data/collab` и проходит healthcheck
-4. Frontend стартует после backend/collab
+1. **PostgreSQL** стартует и проходит healthcheck (`pg_isready`)
+2. **Backend** ждёт `db: healthy`, запускается, применяет JPA auto-DDL (создаёт таблицы `wiki_pages`, `page_versions`, `page_links`, `comments`, `collab_states`)
+3. **Collab** ждёт `backend: healthy`, стартует и проходит healthcheck. CRDT-состояние хранит **не на диске**, а в PostgreSQL через REST API бэкенда (`GET/PUT /api/collab/{docName}`)
+4. **Frontend** стартует после backend/collab
 5. Nginx проксирует `/api/*` на backend, остальное — SPA
 6. WebSocket collab идёт через same-origin proxy `/collab`, поэтому фронтенду не нужен отдельный внешний порт `1234`
+
+> **Архитектурный момент:** Collab-сервер **не имеет собственного persistent state** (нет volumes, нет файлов). Весь Y.js CRDT-state проходит через backend в PostgreSQL. При потере контейнера `collab` данные не теряются — при перезапуске он загружает состояние из БД.
 
 ## Вариант 1b: Публичный сервер за reverse proxy
 
@@ -104,10 +106,10 @@ WebSocket сервер на `ws://localhost:1234`.
 
 Локальный healthcheck: `http://localhost:1234/health`
 
-Для сохранения live-документов между рестартами можно задать:
+Для persistence Y.js-состояния collab-сервер обращается к backend по адресу `BACKEND_URL` (по умолчанию `http://localhost:8080`). Убедитесь, что backend запущен до старта collab.
 
 ```bash
-COLLAB_STORE_DIR=/data/collab
+BACKEND_URL=http://localhost:8080 npm start
 ```
 
 ## Конфигурация MWS Tables

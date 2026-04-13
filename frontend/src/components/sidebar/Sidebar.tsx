@@ -22,7 +22,7 @@ export function Sidebar({ open }: Props) {
       if (!updated) return;
       setPages((prev) =>
         prev
-          ? prev.map((p) => (p.id === updated.id ? { ...p, title: updated.title, updatedAt: updated.updatedAt, favorite: updated.favorite, icon: (updated as any).icon } : p))
+          ? prev.map((p) => (p.id === updated.id ? { ...p, title: updated.title, updatedAt: updated.updatedAt, favorite: updated.favorite, icon: updated.icon } : p))
           : prev
       );
     };

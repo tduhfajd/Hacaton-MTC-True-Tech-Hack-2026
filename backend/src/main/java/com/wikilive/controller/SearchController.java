@@ -20,10 +20,7 @@ public class SearchController {
 
     @GetMapping
     public List<PageSummaryResponse> search(@RequestParam String q) {
-        String lower = q.toLowerCase();
-        return pages.findAllByOrderByUpdatedAtDesc().stream()
-                .filter(p -> p.getTitle().toLowerCase().contains(lower)
-                        || p.getContent().toLowerCase().contains(lower))
+        return pages.searchByQuery(q).stream()
                 .limit(20)
                 .map(PageSummaryResponse::from)
                 .toList();

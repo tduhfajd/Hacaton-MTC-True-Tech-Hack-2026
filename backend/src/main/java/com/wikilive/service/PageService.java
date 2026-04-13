@@ -10,6 +10,7 @@ import com.wikilive.dto.VersionSummaryResponse;
 import com.wikilive.model.PageLink;
 import com.wikilive.model.PageVersion;
 import com.wikilive.model.WikiPage;
+import com.wikilive.repo.CollabStateRepository;
 import com.wikilive.repo.PageLinkRepository;
 import com.wikilive.repo.PageVersionRepository;
 import com.wikilive.repo.WikiPageRepository;
@@ -32,13 +33,19 @@ public class PageService {
     private final PageLinkRepository pageLinks;
     private final PageVersionRepository versions;
     private final LinkIndexService linkIndex;
+    private final com.wikilive.repo.CommentRepository comments;
+    private final CollabStateRepository collabStates;
 
     public PageService(WikiPageRepository pages, PageLinkRepository pageLinks,
-                       PageVersionRepository versions, LinkIndexService linkIndex) {
+                       PageVersionRepository versions, LinkIndexService linkIndex,
+                       com.wikilive.repo.CommentRepository comments,
+                       CollabStateRepository collabStates) {
         this.pages = pages;
         this.pageLinks = pageLinks;
         this.versions = versions;
         this.linkIndex = linkIndex;
+        this.comments = comments;
+        this.collabStates = collabStates;
     }
 
     @Transactional(readOnly = true)
@@ -108,8 +115,10 @@ public class PageService {
     @Transactional
     public void delete(UUID id) {
         if (!pages.existsById(id)) throw notFound(id);
+        comments.deleteAll(comments.findByPageIdOrderByCreatedAtDesc(id));
         pageLinks.deleteByFromPageId(id);
         versions.deleteAll(versions.findByPageIdOrderByRevisionDesc(id));
+        collabStates.deleteById("wikilive-page-" + id);
         pages.deleteById(id);
     }
 
@@ -160,6 +169,7 @@ public class PageService {
         versions.save(restoreVer);
 
         linkIndex.reindexOutgoing(saved.getId(), saved.getContent());
+        collabStates.deleteById("wikilive-page-" + saved.getId());
         return PageResponse.from(saved);
     }
 

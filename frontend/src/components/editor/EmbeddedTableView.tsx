@@ -34,6 +34,7 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
   const [filterVal, setFilterVal] = useState("");
   const [editCell, setEditCell] = useState<{ row: number; col: string } | null>(null);
   const [editValue, setEditValue] = useState("");
+  const [editErr, setEditErr] = useState<string | null>(null);
   const [fieldOrder, setFieldOrder] = useState<string[]>([]);
   const [labelCol, setLabelCol] = useState<string>("");
   const [metricCol, setMetricCol] = useState<string>("");
@@ -168,9 +169,12 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
         rec.fields[editCell.col] = editValue;
         setRecords([...records]);
         if (rec.recordId && tableId) {
-          updateTableRow(tableId, rec.recordId, { [editCell.col]: editValue }).catch((e) =>
-            console.error("Failed to persist cell edit:", e)
-          );
+          setEditErr(null);
+          updateTableRow(tableId, rec.recordId, { [editCell.col]: editValue }).catch((e) => {
+            setEditErr(`Ошибка сохранения: ${e instanceof Error ? e.message : String(e)}`);
+            rec.fields[editCell.col] = oldVal;
+            setRecords([...records]);
+          });
         }
       }
     }
@@ -306,6 +310,23 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
         )}
 
         {err && <div className="wl-banner wl-banner-warning" style={{ fontSize: 12 }}>{err}</div>}
+
+        {editErr && (
+          <div
+            className="wl-banner wl-banner-warning"
+            style={{ fontSize: 12, display: "flex", justifyContent: "space-between", alignItems: "center" }}
+          >
+            <span>{editErr}</span>
+            <button
+              type="button"
+              className="wl-btn wl-btn-ghost"
+              onClick={() => setEditErr(null)}
+              style={{ fontSize: 11, padding: "2px 8px" }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
 
         {!loading && !err && records.length === 0 && (
           <div className="wl-banner wl-banner-info" style={{ fontSize: 12 }}>
@@ -495,27 +516,47 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
                   {columns.map((c) => (
                     <th
                       key={c}
-                      onClick={() => toggleSort(c)}
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        setFilterCol(filterCol === c ? null : c);
-                        setFilterVal("");
-                      }}
                       style={{
                         textAlign: "left",
                         borderBottom: "2px solid var(--color-border)",
                         padding: "6px 8px",
                         color: "var(--color-text-secondary)",
-                        cursor: "pointer",
                         userSelect: "none",
                         whiteSpace: "nowrap",
                         fontSize: 12,
                         fontWeight: 600,
                       }}
-                      title="Клик — сортировка · ПКМ — фильтр"
                     >
-                      {c} {sortCol === c && sortDir === "asc" && "↑"}
-                      {sortCol === c && sortDir === "desc" && "↓"}
+                      <span
+                        onClick={() => toggleSort(c)}
+                        style={{ cursor: "pointer" }}
+                        title="Сортировка"
+                      >
+                        {c} {sortCol === c && sortDir === "asc" && "↑"}
+                        {sortCol === c && sortDir === "desc" && "↓"}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setFilterCol(filterCol === c ? null : c);
+                          setFilterVal("");
+                        }}
+                        style={{
+                          marginLeft: 4,
+                          padding: "1px 4px",
+                          border: "none",
+                          background: filterCol === c ? "rgba(255,0,50,0.12)" : "transparent",
+                          color: filterCol === c ? "var(--color-accent)" : "var(--color-text-tertiary)",
+                          cursor: "pointer",
+                          fontSize: 11,
+                          borderRadius: "var(--radius-sm)",
+                          lineHeight: 1,
+                        }}
+                        title="Фильтр"
+                      >
+                        ▼
+                      </button>
                     </th>
                   ))}
                 </tr>

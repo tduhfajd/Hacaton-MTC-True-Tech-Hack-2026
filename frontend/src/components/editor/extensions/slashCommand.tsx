@@ -41,128 +41,153 @@ function buildSlashItems(
     {
       title: "Заголовок 1",
       description: "Крупный заголовок",
+      aliases: ["heading", "h1", "заголовок"],
       run: (ed) => void ed.chain().focus().toggleHeading({ level: 1 }).run(),
     },
     {
       title: "Заголовок 2",
       description: "Средний заголовок",
+      aliases: ["heading", "h2"],
       run: (ed) => void ed.chain().focus().toggleHeading({ level: 2 }).run(),
     },
     {
       title: "Заголовок 3",
       description: "Мелкий заголовок",
+      aliases: ["heading", "h3"],
       run: (ed) => void ed.chain().focus().toggleHeading({ level: 3 }).run(),
     },
     {
       title: "Маркированный список",
       description: "Bullet list",
+      aliases: ["list", "bullet", "ul", "список"],
       run: (ed) => void ed.chain().focus().toggleBulletList().run(),
     },
     {
       title: "Нумерованный список",
       description: "Ordered list",
+      aliases: ["list", "ordered", "ol", "число"],
       run: (ed) => void ed.chain().focus().toggleOrderedList().run(),
     },
     {
       title: "Цитата",
       description: "Blockquote",
+      aliases: ["quote", "цитата"],
       run: (ed) => void ed.chain().focus().toggleBlockquote().run(),
     },
     {
       title: "Разделитель",
       description: "Horizontal rule",
+      aliases: ["hr", "divider", "line", "линия"],
       run: (ed) => void ed.chain().focus().setHorizontalRule().run(),
     },
     {
       title: "Обычный текст",
       description: "Paragraph",
+      aliases: ["text", "paragraph", "текст", "параграф"],
       run: (ed) => void ed.chain().focus().setParagraph().run(),
     },
     {
       title: "Блок кода",
       description: "Многострочный код",
+      aliases: ["code", "codeblock", "код"],
       run: (ed) => void insertCodeBlockWithParagraph(ed),
     },
     {
       title: "Инлайн-код",
       description: "Код в строке",
+      aliases: ["inline", "code", "код"],
       run: (ed) => void ed.chain().focus().toggleCode().run(),
     },
     {
       title: "Выноска (инфо)",
       description: "Callout info — подсказка",
+      aliases: ["callout", "info", "tip", "подсказка"],
       run: (ed) => void ed.chain().focus().setCallout({ type: "info" }).run(),
     },
     {
       title: "Выноска (внимание)",
       description: "Callout warning — предупреждение",
+      aliases: ["callout", "warning", "warn", "внимание"],
       run: (ed) => void ed.chain().focus().setCallout({ type: "warning" }).run(),
     },
     {
       title: "Выноска (успех)",
       description: "Callout success",
+      aliases: ["callout", "success", "ok", "успех"],
       run: (ed) => void ed.chain().focus().setCallout({ type: "success" }).run(),
     },
     {
       title: "Выноска (ошибка)",
       description: "Callout error",
+      aliases: ["callout", "error", "danger", "ошибка"],
       run: (ed) => void ed.chain().focus().setCallout({ type: "error" }).run(),
     },
     {
       title: "Таблица MWS",
       description: "Вставить блок с данными из MWS Tables",
+      aliases: ["table", "mws", "таблица", "данные"],
       run: () => onInsertTable(),
     },
     {
       title: "Изображение",
       description: "Вставить изображение в статью",
+      aliases: ["image", "img", "photo", "картинка", "фото"],
       run: () => onInsertImage(),
     },
     {
       title: "Ссылка на страницу",
       description: "Wiki-ссылка на другую страницу",
+      aliases: ["link", "page", "wiki", "ссылка", "страница"],
       run: () => onInsertPageLink(),
     },
     {
       title: "AI: Продолжить",
       description: "/ai continue — AI дописывает текст",
+      aliases: ["ai", "continue", "complete", "продолжить", "дописать"],
       run: () => onAiAction("complete"),
     },
     {
       title: "AI: Саммари",
       description: "/ai summarize — краткое содержание страницы",
+      aliases: ["ai", "summary", "summarize", "саммари", "итог"],
       run: () => onAiAction("summarize"),
     },
     {
       title: "AI: Переписать",
       description: "/ai rewrite — улучшить стиль текста",
+      aliases: ["ai", "rewrite", "переписать", "улучшить"],
       run: () => onAiAction("rewrite"),
     },
     {
       title: "AI: Перевод",
       description: "/ai translate — перевести текст",
+      aliases: ["ai", "translate", "перевод", "перевести"],
       run: () => onAiAction("translate"),
     },
     {
       title: "AI: Отчёт по таблице",
       description: "/ai from-table — генерация текста по данным таблицы",
+      aliases: ["ai", "table", "report", "отчёт", "анализ"],
       run: () => onAiAction("from-table"),
     },
     {
       title: "AI: Объяснить",
       description: "/ai explain — объяснить выделенный текст",
+      aliases: ["ai", "explain", "объяснить", "разъяснить"],
       run: () => onAiAction("explain"),
     },
     {
       title: "AI: Humanizer",
       description: "/ai humanize — убрать AI-шаблоны, сделать текст живым",
+      aliases: ["ai", "humanize", "human", "живой"],
       run: () => onAiAction("humanize"),
     },
   ];
   return all.filter(
     (i) =>
       i.title.toLowerCase().includes(q) ||
-      (i.description && i.description.toLowerCase().includes(q))
+      (i.description && i.description.toLowerCase().includes(q)) ||
+      (i.aliases && i.aliases.some((a) => a.includes(q)))
   );
 }
 

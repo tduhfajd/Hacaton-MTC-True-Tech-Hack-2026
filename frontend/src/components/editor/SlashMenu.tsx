@@ -2,10 +2,10 @@ import type { Editor } from "@tiptap/core";
 import { forwardRef, useEffect, useImperativeHandle, useState } from "react";
 
 export type SlashMenuItem = {
-  /** Стабильный ключ списка (например id страницы при автодополнении [[) */
   id?: string;
   title: string;
   description?: string;
+  aliases?: string[];
   run: (editor: Editor) => void;
 };
 

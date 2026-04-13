@@ -3,19 +3,211 @@
 **Wiki-редактор для MWS Tables** — страницы как узлы знаний, таблицы как живые данные, real-time совместное редактирование.
 
 > Команда: **Белгородский кампус Школа 21**
-> Хакатон MWS Tables, апрель 2026
+> Хакатон МТС True Tech Hack 2026
+
+### Команда
+
+| Роль | Имя | Ник |
+|------|-----|-----|
+| Капитан | Вадим Евграфов | @noble_ray_191 |
+| Участник | Макс Бобров | @cyber_comet_789 |
+| Участник | Андрей Шемякин | @mighty_falcon_463 |
+| Участник | Дмитрий Балабанов | @barkopen |
+
+**Контакты капитана:** [vadim@evgrafov.biz](mailto:vadim@evgrafov.biz) · Telegram: [@vadim_evgrafov](https://t.me/vadim_evgrafov)
 
 ---
 
-## Быстрый старт
+## Установка и запуск
 
-```bash
-git clone <repo-url> && cd wikilive
-cp .env.example .env        # указать MWS_TABLES_TOKEN, MWS_SPACE_ID, MWS_GPT_API_KEY
+Проект полностью контейнеризирован — для запуска нужны только **Git** и **Docker**. Ниже приведены инструкции по установке для каждой ОС.
+
+### Предварительные требования
+
+| Компонент | Минимальная версия | Зачем нужен |
+|-----------|--------------------|-------------|
+| **Git** | 2.30+ | Клонировать репозиторий |
+| **Docker Desktop** (Win/Mac) или **Docker Engine + Docker Compose** (Linux) | Docker 24+, Compose 2.20+ | Собрать и запустить все 4 сервиса |
+
+> Java, Node.js, PostgreSQL устанавливать **не нужно** — всё собирается внутри Docker-контейнеров.
+
+---
+
+### Windows 10/11
+
+```powershell
+# 1. Установить Git (если не установлен)
+#    Скачать: https://git-scm.com/download/win
+#    Или через winget:
+winget install Git.Git
+
+# 2. Установить Docker Desktop
+#    Скачать: https://www.docker.com/products/docker-desktop/
+#    Или через winget:
+winget install Docker.DockerDesktop
+#    После установки — перезагрузить компьютер.
+#    Запустить Docker Desktop и дождаться зелёной иконки "Engine running".
+#    ⚠️ Если Windows предложит установить WSL 2 — согласиться (Docker Desktop требует его).
+
+# 3. Проверить, что Docker работает
+docker --version          # Docker version 24+
+docker compose version    # Docker Compose version v2.20+
+
+# 4. Клонировать проект
+git clone <repo-url>
+cd task-repo
+
+# 5. Создать .env с ключами
+copy .env.example .env
+# Открыть .env в любом редакторе и заполнить:
+#   MWS_TABLES_TOKEN=usk...
+#   MWS_SPACE_ID=spc...
+#   MWS_GPT_API_KEY=...
+
+# 6. Собрать и запустить (≈ 3-5 мин первый раз)
 docker compose up --build
+
+# 7. Открыть http://localhost:3000
 ```
 
-Приложение доступно по адресу **http://localhost:3000**. Одна команда поднимает все 4 сервиса: PostgreSQL, Spring Boot API, Hocuspocus (collab), React SPA (Nginx).
+**Возможные проблемы на Windows:**
+- «WSL 2 is not installed» → выполнить `wsl --install` в PowerShell от администратора, перезагрузить
+- «Docker Engine is not running» → запустить Docker Desktop, дождаться зелёной иконки
+- Порт 3000 занят → изменить в `docker-compose.yml`: `"3001:80"` вместо `"3000:80"`
+
+---
+
+### macOS (Intel / Apple Silicon)
+
+```bash
+# 1. Установить Homebrew (если не установлен)
+/bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"
+
+# 2. Установить Git (если не установлен)
+brew install git
+
+# 3. Установить Docker Desktop
+brew install --cask docker
+# После установки — открыть Docker Desktop из Applications
+# Дождаться "Docker Desktop is running" в статус-баре
+
+# 4. Проверить
+docker --version          # Docker version 24+
+docker compose version    # Docker Compose version v2.20+
+
+# 5. Клонировать проект
+git clone <repo-url> && cd task-repo
+
+# 6. Создать .env с ключами
+cp .env.example .env
+# Заполнить: MWS_TABLES_TOKEN, MWS_SPACE_ID, MWS_GPT_API_KEY
+
+# 7. Собрать и запустить (≈ 2-3 мин первый раз)
+docker compose up --build
+
+# 8. Открыть http://localhost:3000
+```
+
+**Возможные проблемы на macOS:**
+- «Cannot connect to the Docker daemon» → открыть Docker Desktop, дождаться запуска
+- Apple Silicon (M1/M2/M3): все образы поддерживают `arm64`, проблем быть не должно
+- Порт 3000 занят → `lsof -i :3000` чтобы найти процесс, или изменить порт в `docker-compose.yml`
+
+---
+
+### Linux (Ubuntu/Debian)
+
+```bash
+# 1. Установить Git
+sudo apt update && sudo apt install -y git
+
+# 2. Установить Docker Engine и Docker Compose
+#    (официальная инструкция Docker для Ubuntu)
+sudo apt install -y ca-certificates curl gnupg
+sudo install -m 0755 -d /etc/apt/keyrings
+curl -fsSL https://download.docker.com/linux/ubuntu/gpg | sudo gpg --dearmor -o /etc/apt/keyrings/docker.gpg
+echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/docker.gpg] \
+  https://download.docker.com/linux/ubuntu $(lsb_release -cs) stable" | \
+  sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+sudo apt update
+sudo apt install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+
+# 3. Разрешить запуск Docker без sudo (опционально, потребует re-login)
+sudo usermod -aG docker $USER
+newgrp docker
+
+# 4. Проверить
+docker --version          # Docker version 24+
+docker compose version    # Docker Compose version v2.20+
+
+# 5. Клонировать проект
+git clone <repo-url> && cd task-repo
+
+# 6. Создать .env с ключами
+cp .env.example .env
+nano .env   # Заполнить: MWS_TABLES_TOKEN, MWS_SPACE_ID, MWS_GPT_API_KEY
+
+# 7. Собрать и запустить (≈ 2-3 мин первый раз)
+docker compose up --build
+
+# 8. Открыть http://localhost:3000
+```
+
+### Linux (Fedora/CentOS/RHEL)
+
+```bash
+# 1. Установить Git
+sudo dnf install -y git
+
+# 2. Установить Docker
+sudo dnf install -y dnf-plugins-core
+sudo dnf config-manager --add-repo https://download.docker.com/linux/fedora/docker-ce.repo
+sudo dnf install -y docker-ce docker-ce-cli containerd.io docker-compose-plugin
+sudo systemctl enable --now docker
+
+# 3. Разрешить без sudo
+sudo usermod -aG docker $USER && newgrp docker
+
+# 4-8. Далее аналогично Ubuntu (шаги 4-8 выше)
+```
+
+**Возможные проблемы на Linux:**
+- «permission denied while trying to connect to the Docker daemon» → `sudo usermod -aG docker $USER` и перелогиниться
+- «docker compose: command not found» → убедиться, что установлен `docker-compose-plugin`, вызывать `docker compose` (с пробелом, не `docker-compose`)
+- Порт 3000 занят → `ss -tlnp | grep 3000` чтобы найти процесс
+
+---
+
+### После запуска
+
+После `docker compose up --build` дождитесь строки:
+
+```
+frontend-1  | ... start worker process ...
+```
+
+Откройте **http://localhost:3000** в браузере.
+
+**Что проверить:**
+1. Создать страницу → `/table` → выбрать таблицу MWS → видна живая таблица
+2. Сортировка (клик по заголовку) и фильтрация (▼ рядом с заголовком)
+3. Inline-edit (двойной клик по ячейке → изменить → Enter)
+4. Slash-menu (`/`) → 20+ команд, включая AI
+5. Совместная работа: открыть ту же страницу во второй вкладке → видны курсоры
+6. Backlinks: `[[` → выбрать страницу → на целевой странице видна обратная ссылка
+7. Горячие клавиши: `Cmd+?` (Mac) / `Ctrl+?` (Win/Linux) — список всех клавиш
+
+### Остановка и очистка
+
+```bash
+# Остановить
+docker compose down
+
+# Остановить и удалить данные (volumes)
+docker compose down -v
+```
+
+Приложение поднимает 4 сервиса: PostgreSQL, Spring Boot API, Hocuspocus (collab), React SPA (Nginx).
 
 ---
 
@@ -37,18 +229,18 @@ WikiLive решает проблему разрозненных корпорат
 │                       Docker Compose                         │
 │                                                              │
 │  ┌──────────────┐   ┌───────────────┐   ┌────────────────┐  │
-│  │  React SPA   │   │  Spring Boot  │   │  Hocuspocus    │  │
+│  │  React SPA   │   │  Spring Boot  │◀──│  Hocuspocus    │  │
 │  │  TipTap 2    │──▶│  REST API     │   │  Y.js CRDT     │  │
 │  │  Nginx :3000 │   │  BFF proxy    │   │  WebSocket     │  │
 │  └──────┬───────┘   │  :8080        │   │  :1234         │  │
 │         │           └───────┬───────┘   └────────────────┘  │
-│         │ WebSocket         │                                │
-│         └───────────────┐   │                                │
-│                         │   ▼                                │
+│         │ WebSocket         │    ▲ Y.js state via REST       │
+│         └───────────────┐   │    │                           │
+│                         │   ▼    │                           │
 │                      ┌──┴──────────┐                         │
-│                      │ PostgreSQL  │                         │
-│                      │ :5432       │                         │
-│                      └─────────────┘                         │
+│                      │ PostgreSQL  │ ← единый источник       │
+│                      │ :5432       │   правды (pages +       │
+│                      └─────────────┘   collab_states)        │
 └──────────────────────────────────────────────────────────────┘
                               │
                               ▼ BFF Proxy (Bearer token на сервере)
@@ -66,8 +258,8 @@ WikiLive решает проблему разрозненных корпорат
 |--------|------|------------|------------|
 | `frontend` | 3000 | React 18, TypeScript, Vite, TipTap 2, Y.js | SPA + Nginx reverse proxy |
 | `backend` | 8080 | Spring Boot 3.3, Java 21, JPA, PostgreSQL | REST API, BFF к MWS Tables/GPT |
-| `collab` | 1234 | Node.js 20, Hocuspocus | WebSocket CRDT-сервер с файловой persistence |
-| `db` | 5432 | PostgreSQL 16 | Хранение страниц, версий, ссылок, комментариев |
+| `collab` | 1234 | Node.js 20, Hocuspocus | WebSocket CRDT-сервер, persistence через REST → PostgreSQL |
+| `db` | 5432 | PostgreSQL 16 | Единый источник правды: страницы, версии, ссылки, комментарии, Y.js CRDT-состояние |
 
 Подробнее: [docs/architecture.md](./docs/architecture.md)
 
@@ -85,8 +277,8 @@ WikiLive решает проблему разрозненных корпорат
 | M4 | Синхронизация с бэкендом | PUT + optimistic locking (revision), offline queue → auto-flush, конфликты не стирают локальные правки |
 | M5 | Обратные ссылки (backlinks) | `LinkIndexService` + панель в sidebar |
 | M6 | Slash-menu | `/` → 20+ команд с фильтрацией: заголовки, списки, callout, код, таблица, AI |
-| M7 | Горячие клавиши | `Cmd+S/K/P/B/I/U/E`, `Cmd+Shift+H`, `Cmd+?`, `Tab` |
-| M8 | Совместное редактирование | Y.js + Hocuspocus CRDT, цветные курсоры, awareness, persistence после рестарта collab-контейнера |
+| M7 | Горячие клавиши | `Cmd+S/K/Shift+P/B/I/U/E`, `Cmd+Shift+H`, `Cmd+?`, `Tab` |
+| M8 | Совместное редактирование | Y.js + Hocuspocus CRDT, цветные курсоры, awareness, CRDT persistence в PostgreSQL (переживает рестарт любого контейнера) |
 
 ### Критерий 2: Интеграция MWS Tables (I1–I8)
 
@@ -128,7 +320,7 @@ WikiLive решает проблему разрозненных корпорат
 | U10 | Responsive | Сворачиваемый sidebar |
 | U11 | Анимации | fade-in, skeleton pulse, modal transitions |
 | U12 | Keyboard-first | Help overlay `Cmd+?` |
-| U13 | Title sync | `● Unsaved · WikiLive` в заголовке вкладки |
+| U13 | Title sync | `● Несохранённо · WikiLive` в заголовке вкладки |
 
 ### Критерий 4: Дополнительный функционал (X1–X11)
 
@@ -137,7 +329,7 @@ WikiLive решает проблему разрозненных корпорат
 | X1 | Версионирование | Авто-snapshot при каждом PUT, restore, **visual word-diff** |
 | X2 | Комментарии | CRUD API, sidebar panel, resolve/unresolve, быстрый коммент из bubble menu |
 | X3 | Граф знаний | `react-force-graph-2d`, hover preview, click navigate |
-| X4 | AI-ассистент | 7 операций через MWS GPT (+ **Humanizer**), **SSE streaming**, slash + bubble интеграция |
+| X4 | AI-ассистент | 7 операций через MWS GPT (+ **Humanizer**), **SSE streaming**, multi-turn уточнение, slash + bubble интеграция |
 | X5 | Поиск | Fulltext API, Cmd+Shift+P палитра (страницы, таблицы, команды) |
 | X6 | Шаблоны | 4 шаблона: Meeting Notes, How-To, Project Brief, Table Report |
 | X7 | Table of Contents | Автогенерация из заголовков |
@@ -148,6 +340,41 @@ WikiLive решает проблему разрозненных корпорат
 | — | Callout-блоки | 4 типа (info, warning, success, error) через slash-menu |
 
 Полный список с описанием реализации: [docs/FEATURES.md](./docs/FEATURES.md)
+
+### AI-ассистент: зависимости, ограничения и сценарии
+
+> Требование хакатона: «Если используются AI-функции, необходимо явно указать их зависимости, ограничения и сценарии применения».
+
+**Зависимости:**
+- **MWS GPT API** (`api.gpt.mws.ru`) — единственный внешний AI-сервис
+- Переменные: `MWS_GPT_API_KEY` (обязательно), `MWS_GPT_BASE_URL` (по умолчанию `https://api.gpt.mws.ru`)
+- BFF-прокси: все запросы идут через Spring Boot (`AiService` → `AiController`), ключ не попадает в браузер
+- Без ключа AI-функции **автоматически отключаются** (`GET /api/ai/status → { enabled: false }`), остальной редактор работает полноценно
+
+**Ограничения:**
+- Требуется сетевое подключение к `api.gpt.mws.ru` (offline AI не поддерживается)
+- Таймаут SSE-потока: 120 секунд — для длинных генераций может не хватить
+- Rate limits определяются MWS GPT API (не контролируются приложением)
+- AI не имеет доступа к истории правок или контексту других страниц — каждый запрос содержит только текущий текст/выделение
+
+**Сценарии применения (7 операций):**
+
+| Команда | Сценарий | Точка входа |
+|---------|----------|-------------|
+| **Продолжить** (`complete`) | Пользователь начал абзац → AI дописывает, сохраняя стиль и тему | Slash-menu `/ai`, Bubble menu ✨ |
+| **Саммари** (`summarize`) | Длинная страница → краткое содержание для quick review | Slash-menu, Bubble menu |
+| **Переписать** (`rewrite`) | Черновой текст → AI улучшает стиль и исправляет ошибки | Slash-menu, Bubble menu |
+| **Перевод** (`translate`) | Текст на русском → перевод на английский (и обратно) | Slash-menu, Bubble menu |
+| **Отчёт по таблице** (`from-table`) | Встроенная MWS-таблица → AI генерирует аналитический текст по данным | Slash-menu |
+| **Объяснить** (`explain`) | Сложный технический абзац → AI объясняет простым языком | Slash-menu, Bubble menu |
+| **Humanizer** (`humanize`) | AI-сгенерированный текст → убирает AI-паттерны, делает текст естественным | Slash-menu, Bubble menu |
+
+Все ответы показываются через **SSE streaming** (посимвольно с курсором ▌) в AiPanel. После генерации пользователь может:
+- **Уточнить результат** — ввести инструкцию (например, «сделай короче», «добавь примеры») и перегенерировать с учётом контекста (multi-turn диалог с AI)
+- **Вставить результат** в документ
+- **Отменить** и вернуться к редактированию
+
+AI работает как **инструмент обработки текста**, а не чат-бот: выдаёт только готовый результат без вступлений, приглашений к диалогу и шаблонных заключений.
 
 Smoke-прогон перед демо: [docs/SMOKE-CHECKLIST.md](./docs/SMOKE-CHECKLIST.md)
 
@@ -195,15 +422,28 @@ GET    /api/tables/{id}/views              — представления
 PUT    /api/tables/{id}/rows/{rowId}       — обновить ячейку
 
 # AI (MWS GPT)
-POST   /api/ai/stream                      — SSE streaming (complete/summarize/rewrite/translate/from-table/explain/humanize)
 GET    /api/ai/status                      — статус AI
+POST   /api/ai/complete                    — дописать текст
+POST   /api/ai/summarize                   — summary
+POST   /api/ai/rewrite                     — rewrite
+POST   /api/ai/translate                   — translate
+POST   /api/ai/from-table                  — анализ таблицы
+POST   /api/ai/explain                     — объяснить фрагмент
+POST   /api/ai/humanize                    — убрать AI-шаблонность
+POST   /api/ai/stream                      — SSE streaming для AI-операций
+
+# Collab (Y.js state — используется Hocuspocus)
+GET    /api/collab/{docName}               — загрузить CRDT-состояние (binary)
+PUT    /api/collab/{docName}               — сохранить CRDT-состояние (binary)
+DELETE /api/collab/{docName}               — удалить (при delete/restore страницы)
 
 # Поиск
 GET    /api/search?q=...                   — полнотекстовый поиск
 
 # Мониторинг
 GET    /actuator/health                    — healthcheck
-GET    http://localhost:1234/health        — collab healthcheck
+GET    /collab/health                      — collab healthcheck через same-origin proxy
+GET    http://localhost:1234/health        — collab healthcheck напрямую в локальном compose
 ```
 
 ---
@@ -214,9 +454,9 @@ GET    http://localhost:1234/health        — collab healthcheck
 wikilive/
 ├── backend/                    # Spring Boot 3.3, Java 21
 │   ├── src/main/java/com/wikilive/
-│   │   ├── controller/         # REST-контроллеры (Page, Tables, AI, Search, Comments)
+│   │   ├── controller/         # REST-контроллеры (Page, Tables, AI, Search, Comments, Collab)
 │   │   ├── service/            # Бизнес-логика (PageService, TablesProxyService, AiService)
-│   │   ├── model/              # JPA-сущности (WikiPage, PageLink, PageVersion, Comment)
+│   │   ├── model/              # JPA-сущности (WikiPage, PageLink, PageVersion, Comment, CollabState)
 │   │   ├── repo/               # Spring Data репозитории
 │   │   └── dto/                # Request/Response DTO
 │   ├── Dockerfile              # Multi-stage: Maven build → JRE 21 Alpine
@@ -229,10 +469,11 @@ wikilive/
 │   │   │   ├── SearchPalette.tsx
 │   │   │   └── SlashMenu.tsx
 │   │   ├── pages/              # PageList, PageEditorView
-│   │   ├── hooks/              # useWikiCollab
-│   │   ├── lib/                # draftStore, exportMarkdown, textDiff, collabIdentity
+│   │   ├── hooks/              # useWikiCollab, useOfflineSync
+│   │   ├── lib/                # draftStore, exportMarkdown, textDiff, collabIdentity, collabUrl
+│   │   ├── test/               # Vitest setup + 4 test-файла (29 тестов)
 │   │   └── api.ts              # API client
-│   ├── nginx.conf              # SPA + /api proxy + /actuator proxy
+│   ├── nginx.conf              # SPA + /api proxy + /actuator proxy + /collab proxy
 │   └── Dockerfile              # Multi-stage: npm build → Nginx Alpine
 ├── collab/                     # Hocuspocus WebSocket server
 │   ├── server.mjs
@@ -269,13 +510,32 @@ wikilive/
 | # | Решение | Обоснование |
 |---|---------|-------------|
 | ADR-001 | TipTap 2 (ProseMirror) | Зрелая extensibility, нативная привязка к Y.js, NodeViews для custom-блоков, MIT-лицензия |
-| ADR-002 | Y.js + Hocuspocus (CRDT) | Conflict-free real-time co-editing, курсоры, awareness и disk-backed collab persistence |
+| ADR-002 | Y.js + Hocuspocus (CRDT) | Conflict-free real-time co-editing, курсоры, awareness. CRDT-состояние хранится в PostgreSQL (через REST API), а не на диске — **единый источник правды** для всех данных |
 | ADR-003 | Spring Boot 3 (Java 21) | Рекомендованный стек задания, JPA для persistence, удобный BFF proxy |
 | ADR-004 | BFF-прокси к MWS Tables | Токены не утекают в браузер, мок-режим для разработки, live discovery и explicit fallback без silent demo substitution |
 | ADR-005 | IndexedDB для черновиков | Offline-first: правки не теряются при обрыве сети, conflict drafts восстанавливаются без silent discard |
 | ADR-006 | CSS-переменные (Design Kit) | Единый источник истины из Figma, без Tailwind — меньше зависимостей |
 | ADR-007 | SSE для AI streaming | Ответ AI появляется посимвольно, а не после 10-секундного ожидания |
 | ADR-008 | Без аутентификации (локальный режим) | Проект запускается локально — один инстанс на пользователя. При серверном деплое — верификация через персональный MWS API-токен ([план](./docs/architecture.md#аутентификация-и-идентификация-пользователей)) |
+| ADR-009 | PostgreSQL как единый SSOT | Y.js CRDT-состояние хранится в БД (`collab_states`), а не в файлах на диске. Collab-сервер загружает/сохраняет через REST API бэкенда. Устраняет архитектурный шов «двойного хранилища» и гарантирует консистентность при `restoreVersion` |
+| ADR-010 | AI = инструмент, не чат-бот | Системные промпты запрещают диалоговое поведение. Пользователь уточняет результат через multi-turn follow-up в AiPanel, а не через «разговор с AI» |
+
+---
+
+## Тестирование
+
+| Уровень | Инструмент | Тестов | Что покрыто |
+|---------|-----------|--------|-------------|
+| Backend unit | JUnit 5 + Mockito | 3 | PageService (CRUD, restore, optimistic lock) |
+| Frontend unit | Vitest + Testing Library | 29 | textDiff, exportMarkdown, collabUrl, API client (fetch mock, 409 conflict, SSE fallback) |
+
+```bash
+# Запустить фронтенд-тесты
+cd frontend && npm test
+
+# Запустить бэкенд-тесты (внутри Docker)
+docker compose exec backend ./mvnw test
+```
 
 ---
 

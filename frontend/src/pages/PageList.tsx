@@ -229,8 +229,8 @@ export function PageList() {
                     marginBottom: 4,
                   }}
                 >
-                  {(p as any).icon ? `${(p as any).icon} ` : ""}{p.title || "Без названия"}
-                  {(p as any).favorite && <span style={{ marginLeft: 6, color: "var(--color-accent)" }}>★</span>}
+                  {p.icon ? `${p.icon} ` : ""}{p.title || "Без названия"}
+                  {p.favorite && <span style={{ marginLeft: 6, color: "var(--color-accent)" }}>★</span>}
                 </div>
                 <div
                   style={{

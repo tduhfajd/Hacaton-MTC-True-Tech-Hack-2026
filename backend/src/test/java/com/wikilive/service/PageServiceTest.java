@@ -40,6 +40,12 @@ class PageServiceTest {
     @Mock
     private LinkIndexService linkIndex;
 
+    @Mock
+    private com.wikilive.repo.CommentRepository comments;
+
+    @Mock
+    private com.wikilive.repo.CollabStateRepository collabStates;
+
     @InjectMocks
     private PageService service;
 
