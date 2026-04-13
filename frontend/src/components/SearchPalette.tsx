@@ -1,18 +1,31 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
-import { createPage, listPages, listTables, type PageSummary, type TableSummary } from "../api";
+import {
+  createPage,
+  listPages,
+  listTables,
+  searchPages,
+  type PageSummary,
+  type TableSummary,
+} from "../api";
 
-type ResultItem = { id: string; label: string; type: "page" | "table" | "command"; icon: string };
+type ResultItem = { id: string; label: string; type: "page" | "table" | "command"; icon: string; bodyMatch?: boolean };
 
-export function SearchPalette() {
+type SearchPaletteProps = {
+  /** Открыть модалку графа (команда из палитры) */
+  onOpenGraph: () => void;
+};
+
+export function SearchPalette({ onOpenGraph }: SearchPaletteProps) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [results, setResults] = useState<ResultItem[]>([]);
   const [idx, setIdx] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
   const navigate = useNavigate();
-  const pagesRef = useRef<PageSummary[]>([]);
-  const tablesRef = useRef<TableSummary[]>([]);
+  const allPagesRef = useRef<PageSummary[]>([]);
+  const allTablesRef = useRef<TableSummary[]>([]);
+  const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
@@ -21,65 +34,112 @@ export function SearchPalette() {
         setOpen((v) => !v);
       }
     }
+    function handleOpenEvent() {
+      setOpen(true);
+    }
     window.addEventListener("keydown", handleKey);
-    return () => window.removeEventListener("keydown", handleKey);
+    window.addEventListener("wikilive-open-search", handleOpenEvent);
+    return () => {
+      window.removeEventListener("keydown", handleKey);
+      window.removeEventListener("wikilive-open-search", handleOpenEvent);
+    };
   }, []);
 
-  useEffect(() => {
-    if (!open) return;
-    setQuery("");
-    setIdx(0);
-    Promise.all([
-      listPages().catch(() => [] as PageSummary[]),
-      listTables().catch(() => [] as TableSummary[]),
-    ]).then(([p, t]) => {
-      pagesRef.current = p;
-      tablesRef.current = t;
-      buildResults("");
-    });
-    setTimeout(() => inputRef.current?.focus(), 50);
-  }, [open]);
-
-  function buildResults(q: string) {
-    const lower = q.toLowerCase();
+  const mergeToItems = useCallback((pages: PageSummary[], tables: TableSummary[], qLower: string): ResultItem[] => {
     const items: ResultItem[] = [];
-
-    for (const p of pagesRef.current) {
-      if (!lower || p.title.toLowerCase().includes(lower)) {
-        items.push({ id: p.id, label: p.title, type: "page", icon: (p.icon ?? "📄") });
-      }
+    for (const p of pages) {
+      const titleMatch = !qLower || p.title.toLowerCase().includes(qLower);
+      items.push({ id: p.id, label: p.title, type: "page", icon: p.icon ?? "📄", bodyMatch: !titleMatch && !!qLower });
     }
-    for (const t of tablesRef.current) {
-      if (!lower || t.name.toLowerCase().includes(lower)) {
+    for (const t of tables) {
+      if (!qLower || t.name.toLowerCase().includes(qLower)) {
         items.push({ id: `table:${t.id}`, label: t.name, type: "table", icon: "📊" });
       }
     }
-
     if (items.length < 12) {
       const commands: ResultItem[] = [
         { id: "cmd:graph", label: "Открыть граф связей", type: "command", icon: "🔗" },
         { id: "cmd:new", label: "Создать новую страницу", type: "command", icon: "➕" },
       ];
       for (const c of commands) {
-        if (!lower || c.label.toLowerCase().includes(lower)) items.push(c);
+        if (!qLower || c.label.toLowerCase().includes(qLower)) items.push(c);
       }
     }
+    return items.slice(0, 15);
+  }, []);
 
-    setResults(items.slice(0, 15));
+  useEffect(() => {
+    if (!open) return;
+    setQuery("");
     setIdx(0);
-  }
+    if (debounceRef.current) {
+      clearTimeout(debounceRef.current);
+      debounceRef.current = null;
+    }
+    Promise.all([
+      listPages().catch(() => [] as PageSummary[]),
+      listTables().catch(() => [] as TableSummary[]),
+    ]).then(([p, t]) => {
+      allPagesRef.current = p;
+      allTablesRef.current = t;
+      setResults(mergeToItems(p, t, ""));
+      setIdx(0);
+    });
+    setTimeout(() => inputRef.current?.focus(), 50);
+  }, [open, mergeToItems]);
 
   function handleQueryChange(q: string) {
     setQuery(q);
-    buildResults(q);
+    if (debounceRef.current) clearTimeout(debounceRef.current);
+    const trimmed = q.trim();
+    const qLower = trimmed.toLowerCase();
+
+    if (!trimmed) {
+      setResults(mergeToItems(allPagesRef.current, allTablesRef.current, ""));
+      setIdx(0);
+      return;
+    }
+
+    const localPages = allPagesRef.current.filter((p) => p.title.toLowerCase().includes(qLower));
+    setResults(mergeToItems(localPages, allTablesRef.current, qLower));
+    setIdx(0);
+
+    debounceRef.current = setTimeout(() => {
+      debounceRef.current = null;
+      searchPages(trimmed)
+        .then((searched) => {
+          const seen = new Set(searched.map((p) => p.id));
+          const merged = [...searched];
+          for (const lp of localPages) {
+            if (!seen.has(lp.id)) merged.push(lp);
+          }
+          setResults(mergeToItems(merged, allTablesRef.current, qLower));
+          setIdx(0);
+        })
+        .catch(() => {});
+    }, 250);
   }
 
   const go = useCallback(
     (item: ResultItem) => {
       setOpen(false);
-      if (item.type === "page") navigate(`/page/${item.id}`);
+      if (item.type === "page") {
+        navigate(`/page/${item.id}`);
+        return;
+      }
+      if (item.type === "table") {
+        const id = item.id.startsWith("table:") ? item.id.slice(6) : item.id;
+        navigate("/", { state: { paletteTableHint: { id, name: item.label } } });
+        return;
+      }
+      if (item.type === "command") {
+        if (item.id === "cmd:graph") onOpenGraph();
+        if (item.id === "cmd:new") {
+          void createPage().then((p) => navigate(`/page/${p.id}`)).catch(() => {});
+        }
+      }
     },
-    [navigate]
+    [navigate, onOpenGraph]
   );
 
   async function handleCreate() {
@@ -103,12 +163,20 @@ export function SearchPalette() {
       if (idx < results.length) {
         go(results[idx]);
       } else {
-        handleCreate();
+        void handleCreate();
       }
     }
   }
 
+  useEffect(() => {
+    return () => {
+      if (debounceRef.current) clearTimeout(debounceRef.current);
+    };
+  }, []);
+
   if (!open) return null;
+
+  const modKey = typeof navigator !== "undefined" && /Mac|iPhone|iPod|iPad/i.test(navigator.platform) ? "⌘" : "Ctrl+";
 
   return (
     <div
@@ -133,7 +201,7 @@ export function SearchPalette() {
             ref={inputRef}
             type="text"
             className="wl-input"
-            placeholder="Поиск страниц, таблиц, команд… (Esc — закрыть)"
+            placeholder="Поиск страниц (текст внутри), таблиц по имени… (Esc — закрыть)"
             value={query}
             onChange={(e) => handleQueryChange(e.target.value)}
             onKeyDown={handleKeyDown}
@@ -144,7 +212,7 @@ export function SearchPalette() {
         <div style={{ maxHeight: 320, overflow: "auto", padding: "4px 6px" }}>
           {results.map((item, i) => (
             <button
-              key={item.id}
+              key={`${item.type}-${item.id}`}
               type="button"
               onClick={() => go(item)}
               style={{
@@ -163,7 +231,14 @@ export function SearchPalette() {
               }}
             >
               <span>{item.icon}</span>
-              <span style={{ flex: 1 }}>{item.label}</span>
+              <span style={{ flex: 1, display: "flex", flexDirection: "column", gap: 1 }}>
+                <span>{item.label}</span>
+                {item.bodyMatch && (
+                  <span style={{ fontSize: 10, color: "var(--color-accent)", fontStyle: "italic" }}>
+                    совпадение в тексте страницы
+                  </span>
+                )}
+              </span>
               <span style={{ fontSize: 10, color: "var(--color-text-tertiary)" }}>
                 {item.type === "page" ? "Страница" : item.type === "table" ? "Таблица" : "Команда"}
               </span>
@@ -172,7 +247,7 @@ export function SearchPalette() {
 
           <button
             type="button"
-            onClick={handleCreate}
+            onClick={() => void handleCreate()}
             style={{
               width: "100%",
               textAlign: "left",
@@ -198,9 +273,11 @@ export function SearchPalette() {
             fontSize: 11,
             color: "var(--color-text-tertiary)",
             display: "flex",
+            flexWrap: "wrap",
             gap: 12,
           }}
         >
+          <span><kbd style={{ fontFamily: "inherit" }}>{modKey}P</kbd> открыть снова</span>
           <span><kbd style={{ fontFamily: "inherit" }}>↑↓</kbd> навигация</span>
           <span><kbd style={{ fontFamily: "inherit" }}>Enter</kbd> открыть</span>
           <span><kbd style={{ fontFamily: "inherit" }}>Esc</kbd> закрыть</span>

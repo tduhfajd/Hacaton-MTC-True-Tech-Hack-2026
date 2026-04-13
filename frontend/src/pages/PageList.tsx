@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link, useLocation, useNavigate } from "react-router-dom";
 import { createPage, listPages, savePage, patchPageMeta, type PageSummary } from "../api";
 import { getCachedPageList, cachePageList } from "../lib/draftStore";
 
@@ -78,7 +78,17 @@ export function PageList() {
   const [pages, setPages] = useState<PageSummary[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [tableFromPalette, setTableFromPalette] = useState<{ id: string; name: string } | null>(null);
   const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    const st = location.state as { paletteTableHint?: { id: string; name: string } } | null;
+    if (st?.paletteTableHint) {
+      setTableFromPalette(st.paletteTableHint);
+      navigate(location.pathname, { replace: true, state: {} });
+    }
+  }, [location.state, location.pathname, navigate]);
 
   useEffect(() => {
     getCachedPageList().then((cached) => {
@@ -115,6 +125,31 @@ export function PageList() {
 
   return (
     <div style={{ maxWidth: 720, margin: "0 auto" }}>
+      {tableFromPalette && (
+        <div
+          className="wl-banner"
+          style={{
+            marginBottom: 16,
+            fontSize: 13,
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 12,
+            flexWrap: "wrap",
+          }}
+        >
+          <span>
+            Таблица «{tableFromPalette.name}» — откройте страницу и вставьте её через slash{" "}
+            <strong>/table</strong>
+            <span style={{ color: "var(--color-text-tertiary)", marginLeft: 8 }}>
+              (id: {tableFromPalette.id})
+            </span>
+          </span>
+          <button type="button" className="wl-btn wl-btn-ghost" onClick={() => setTableFromPalette(null)}>
+            Закрыть
+          </button>
+        </div>
+      )}
       <div
         style={{
           display: "flex",

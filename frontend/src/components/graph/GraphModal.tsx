@@ -4,17 +4,31 @@ import { getGraph, type GraphData } from "../../api";
 
 type Props = { open: boolean; onClose: () => void; currentPageId?: string };
 
-type FGNode = { id: string; name: string; val: number };
-type FGLink = { source: string; target: string };
+type FGNode = { id: string; name: string; val: number; linkCount: number; x?: number; y?: number };
+type FGLink = { source: string | FGNode; target: string | FGNode };
 
 let ForceGraph2D: typeof import("react-force-graph-2d").default | null = null;
+
+const ACCENT = "#ff0032";
+const VIOLET = "#6b5ce7";
+const BG = "#f8f9fb";
+
+function nodeId(n: string | FGNode): string {
+  return typeof n === "object" ? n.id : n;
+}
+
+function truncate(s: string, max: number): string {
+  return s.length > max ? s.slice(0, max - 1) + "…" : s;
+}
 
 export function GraphModal({ open, onClose, currentPageId }: Props) {
   const [data, setData] = useState<{ nodes: FGNode[]; links: FGLink[] } | null>(null);
   const [ready, setReady] = useState(false);
-  const [hovered, setHovered] = useState<{ node: FGNode; x: number; y: number } | null>(null);
+  const [hovered, setHovered] = useState<FGNode | null>(null);
+  const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
+  const fgRef = useRef<any>(null);
 
   useEffect(() => {
     if (!open) return;
@@ -30,8 +44,9 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
     ]).then(([graphData]: [GraphData, void]) => {
       const nodes: FGNode[] = graphData.nodes.map((n) => ({
         id: n.id,
-        name: n.title,
-        val: Math.max(1, n.linkCount) * 2,
+        name: n.title || "Без названия",
+        linkCount: n.linkCount,
+        val: Math.max(2, n.linkCount + 1) * 2,
       }));
       const links: FGLink[] = graphData.edges.map((e) => ({
         source: e.from,
@@ -41,6 +56,15 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
       setReady(true);
     });
   }, [open]);
+
+  useEffect(() => {
+    if (!fgRef.current || !data) return;
+    const fg = fgRef.current;
+    fg.d3Force("charge")?.strength(-120).distanceMax(250);
+    fg.d3Force("link")?.distance(60);
+    fg.d3Force("center")?.strength(0.8);
+    try { fg.d3Force("collide", null); } catch {}
+  }, [data, ready]);
 
   const handleNodeClick = useCallback(
     (node: { id?: string | number }) => {
@@ -54,31 +78,158 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
 
   const handleNodeHover = useCallback(
     (node: FGNode | null, event?: MouseEvent) => {
+      setHovered(node ?? null);
       if (node && event) {
         const rect = containerRef.current?.getBoundingClientRect();
-        setHovered({
-          node,
+        setTooltipPos({
           x: event.clientX - (rect?.left ?? 0),
           y: event.clientY - (rect?.top ?? 0),
         });
-      } else {
-        setHovered(null);
       }
     },
     []
   );
 
+  const hoveredId = hovered?.id ?? null;
+
+  const neighborSet = useRef(new Set<string>());
+  useEffect(() => {
+    const set = new Set<string>();
+    if (hoveredId && data) {
+      for (const l of data.links) {
+        const s = nodeId(l.source);
+        const t = nodeId(l.target);
+        if (s === hoveredId) set.add(t);
+        if (t === hoveredId) set.add(s);
+      }
+    }
+    neighborSet.current = set;
+  }, [hoveredId, data]);
+
+  const paintNode = useCallback(
+    (node: FGNode, ctx: CanvasRenderingContext2D, globalScale: number) => {
+      if (node.x == null || node.y == null) return;
+
+      const isCurrent = node.id === currentPageId;
+      const isHov = node.id === hoveredId;
+      const isNeighbor = neighborSet.current.has(node.id);
+      const anyHover = !!hoveredId;
+      const dimmed = anyHover && !isHov && !isNeighbor && !isCurrent;
+
+      const baseR = Math.sqrt(node.val) * 1.6;
+      const r = (isHov ? baseR * 1.3 : baseR);
+
+      if (isCurrent) {
+        const g = ctx.createRadialGradient(node.x, node.y, r * 0.5, node.x, node.y, r * 2.8);
+        g.addColorStop(0, "rgba(255,0,50,0.18)");
+        g.addColorStop(1, "rgba(255,0,50,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r * 2.8, 0, Math.PI * 2);
+        ctx.fill();
+      } else if (isHov) {
+        const g = ctx.createRadialGradient(node.x, node.y, r * 0.5, node.x, node.y, r * 2.5);
+        g.addColorStop(0, "rgba(107,92,231,0.18)");
+        g.addColorStop(1, "rgba(107,92,231,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(node.x, node.y, r * 2.5, 0, Math.PI * 2);
+        ctx.fill();
+      }
+
+      let fill: string;
+      if (dimmed) fill = "rgba(200,205,210,0.4)";
+      else if (isCurrent) fill = ACCENT;
+      else if (isHov || isNeighbor) fill = VIOLET;
+      else if (node.linkCount >= 3) fill = "#3b82f6";
+      else if (node.linkCount >= 1) fill = "#626c77";
+      else fill = "#b0b8c1";
+
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, r, 0, Math.PI * 2);
+      ctx.fillStyle = fill;
+      ctx.fill();
+
+      if (isCurrent || isHov) {
+        ctx.strokeStyle = isCurrent ? ACCENT : VIOLET;
+        ctx.lineWidth = 2 / globalScale;
+        ctx.stroke();
+      }
+
+      const label = truncate(node.name, 22);
+      const fontSize = Math.min(Math.max(12 / globalScale, 3.5), 14);
+      ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "top";
+
+      const textY = node.y + r + 4 / globalScale;
+      const metrics = ctx.measureText(label);
+      const textW = metrics.width;
+      const padX = 3 / globalScale;
+      const padY = 1.5 / globalScale;
+
+      if (!dimmed) {
+        ctx.fillStyle = "rgba(248,249,251,0.85)";
+        ctx.beginPath();
+        const bx = node.x - textW / 2 - padX;
+        const by = textY - padY;
+        const bw = textW + padX * 2;
+        const bh = fontSize + padY * 2;
+        const br = 2 / globalScale;
+        ctx.moveTo(bx + br, by);
+        ctx.lineTo(bx + bw - br, by);
+        ctx.quadraticCurveTo(bx + bw, by, bx + bw, by + br);
+        ctx.lineTo(bx + bw, by + bh - br);
+        ctx.quadraticCurveTo(bx + bw, by + bh, bx + bw - br, by + bh);
+        ctx.lineTo(bx + br, by + bh);
+        ctx.quadraticCurveTo(bx, by + bh, bx, by + bh - br);
+        ctx.lineTo(bx, by + br);
+        ctx.quadraticCurveTo(bx, by, bx + br, by);
+        ctx.fill();
+      }
+
+      ctx.fillStyle = dimmed
+        ? "rgba(180,185,190,0.35)"
+        : isCurrent ? ACCENT
+        : (isHov || isNeighbor) ? VIOLET
+        : "#3a4049";
+      ctx.fillText(label, node.x, textY);
+    },
+    [currentPageId, hoveredId]
+  );
+
+  const linkColorFn = useCallback(
+    (link: FGLink) => {
+      if (!hoveredId) return "rgba(107,92,231,0.18)";
+      const s = nodeId(link.source);
+      const t = nodeId(link.target);
+      if (s === hoveredId || t === hoveredId) return "rgba(107,92,231,0.55)";
+      return "rgba(210,215,220,0.12)";
+    },
+    [hoveredId]
+  );
+
+  const linkWidthFn = useCallback(
+    (link: FGLink) => {
+      if (!hoveredId) return 1;
+      const s = nodeId(link.source);
+      const t = nodeId(link.target);
+      return (s === hoveredId || t === hoveredId) ? 2.2 : 0.4;
+    },
+    [hoveredId]
+  );
+
   if (!open) return null;
 
-  const linkCount = (nodeId: string) =>
-    data?.links.filter((l) => l.source === nodeId || l.target === nodeId || (l.source as any)?.id === nodeId || (l.target as any)?.id === nodeId).length ?? 0;
+  const totalLinks = data?.links.length ?? 0;
+  const totalNodes = data?.nodes.length ?? 0;
 
   return (
     <div className="wl-modal-overlay" onClick={onClose} style={{ zIndex: 9500 }}>
       <div
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: "var(--color-bg-primary)",
+          background: BG,
           borderRadius: "var(--radius-xl)",
           boxShadow: "var(--shadow-md)",
           width: "calc(100vw - 80px)",
@@ -95,116 +246,111 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
             display: "flex",
             alignItems: "center",
             justifyContent: "space-between",
-            padding: "12px 16px",
+            padding: "10px 16px",
             borderBottom: "1px solid var(--color-border)",
+            background: "var(--color-bg-primary)",
           }}
         >
-          <h2
-            style={{
-              margin: 0,
-              fontFamily: "var(--font-heading)",
-              fontSize: 16,
-              fontWeight: 500,
-            }}
-          >
-            Граф связей
-          </h2>
-          <div style={{ display: "flex", gap: 8, alignItems: "center" }}>
-            <span style={{ fontSize: 12, color: "var(--color-text-tertiary)" }}>
-              {data ? `${data.nodes.length} стр · ${data.links.length} связей` : ""}
-            </span>
-            <button type="button" className="wl-btn wl-btn-ghost" onClick={onClose}>
+          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+            <h2 style={{ margin: 0, fontFamily: "var(--font-heading)", fontSize: 15, fontWeight: 600 }}>
+              Граф знаний
+            </h2>
+            {data && (
+              <span style={{ fontSize: 11, color: "var(--color-text-tertiary)" }}>
+                {totalNodes} стр &middot; {totalLinks} {totalLinks === 1 ? "связь" : totalLinks < 5 ? "связи" : "связей"}
+              </span>
+            )}
+          </div>
+          <div style={{ display: "flex", gap: 14, alignItems: "center" }}>
+            <div style={{ display: "flex", gap: 10, fontSize: 10, color: "var(--color-text-tertiary)" }}>
+              {[
+                [ACCENT, "текущая"],
+                ["#3b82f6", "3+ связей"],
+                ["#626c77", "связанная"],
+                ["#b0b8c1", "изолированная"],
+              ].map(([c, l]) => (
+                <span key={l} style={{ display: "flex", alignItems: "center", gap: 3 }}>
+                  <span style={{ width: 7, height: 7, borderRadius: "50%", background: c, display: "inline-block" }} />
+                  {l}
+                </span>
+              ))}
+            </div>
+            <button type="button" className="wl-btn wl-btn-ghost" onClick={onClose} style={{ fontSize: 12 }}>
               Закрыть
             </button>
           </div>
         </div>
 
-        <div ref={containerRef} style={{ flex: 1, position: "relative" }}>
+        <div ref={containerRef} style={{ flex: 1, position: "relative", background: BG }}>
           {!ready && (
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "var(--color-text-tertiary)",
-              }}
-            >
-              Загрузка графа…
+            <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--color-text-tertiary)" }}>
+              <div style={{ display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+                <div className="skeleton" style={{ width: 32, height: 32, borderRadius: "50%" }} />
+                <span style={{ fontSize: 13 }}>Загрузка графа…</span>
+              </div>
             </div>
           )}
           {ready && data && ForceGraph2D && containerRef.current && (
             <ForceGraph2D
+              ref={fgRef}
               graphData={data}
               width={containerRef.current.clientWidth || 800}
               height={containerRef.current.clientHeight || 500}
+              backgroundColor={BG}
               nodeLabel={() => ""}
-              nodeColor={(node: FGNode) =>
-                node.id === currentPageId ? "#ff0032" : "#626c77"
-              }
-              nodeRelSize={5}
-              linkColor={() => "#d7d9dd"}
+              nodeRelSize={4}
+              nodeCanvasObjectMode={() => "replace" as const}
+              nodeCanvasObject={paintNode as any}
+              linkColor={linkColorFn as any}
+              linkWidth={linkWidthFn as any}
               linkDirectionalArrowLength={4}
-              linkDirectionalArrowRelPos={1}
+              linkDirectionalArrowRelPos={0.9}
+              linkDirectionalArrowColor={linkColorFn as any}
+              linkCurvature={0.12}
+              linkLineDash={hoveredId ? undefined : [4, 3]}
               onNodeClick={handleNodeClick}
               onNodeHover={handleNodeHover as any}
-              nodeCanvasObjectMode={() => "after" as const}
-              nodeCanvasObject={(node: FGNode & { x?: number; y?: number }, ctx: CanvasRenderingContext2D, globalScale: number) => {
-                if (!node.x || !node.y) return;
-                const label = node.name || "";
-                const fontSize = Math.max(10 / globalScale, 3);
-                ctx.font = `500 ${fontSize}px sans-serif`;
-                ctx.textAlign = "center";
-                ctx.textBaseline = "top";
-                ctx.fillStyle = node.id === currentPageId ? "#ff0032" : "#1d2023";
-                ctx.fillText(label, node.x, node.y + 7 / globalScale);
-              }}
-              cooldownTicks={80}
+              cooldownTicks={120}
+              d3AlphaDecay={0.025}
+              d3VelocityDecay={0.35}
+              warmupTicks={30}
+              minZoom={0.5}
+              maxZoom={6}
               enableNodeDrag
               enableZoomInteraction
             />
           )}
 
-          {/* Hover preview tooltip */}
           {hovered && (
             <div
               style={{
                 position: "absolute",
-                left: hovered.x + 12,
-                top: hovered.y - 8,
+                left: Math.min(tooltipPos.x + 14, (containerRef.current?.clientWidth ?? 400) - 250),
+                top: Math.max(tooltipPos.y - 50, 8),
                 background: "var(--color-bg-primary)",
-                border: "1px solid var(--color-border)",
+                border: `1px solid var(--color-border)`,
                 borderRadius: "var(--radius-lg)",
                 boxShadow: "var(--shadow-md)",
-                padding: "8px 12px",
+                padding: "10px 14px",
                 pointerEvents: "none",
-                maxWidth: 220,
+                maxWidth: 240,
                 zIndex: 10,
               }}
             >
-              <div style={{ fontWeight: 600, fontSize: 13, color: "var(--color-text-primary)", marginBottom: 2 }}>
-                {hovered.node.name || "Без названия"}
+              <div style={{ fontWeight: 600, fontSize: 13, color: "var(--color-text-primary)", marginBottom: 4 }}>
+                {hovered.name}
               </div>
-              <div style={{ fontSize: 11, color: "var(--color-text-tertiary)" }}>
-                {linkCount(hovered.node.id)} связей · Клик — перейти
+              <div style={{ fontSize: 11, color: "var(--color-text-tertiary)", display: "flex", gap: 8, alignItems: "center" }}>
+                <span>{hovered.linkCount} {hovered.linkCount === 1 ? "связь" : hovered.linkCount < 5 ? "связи" : "связей"}</span>
+                <span style={{ width: 3, height: 3, borderRadius: "50%", background: "var(--color-text-tertiary)", display: "inline-block" }} />
+                <span style={{ color: VIOLET }}>клик — перейти</span>
               </div>
             </div>
           )}
 
           {ready && data && data.nodes.length === 0 && (
-            <div
-              style={{
-                position: "absolute",
-                inset: 0,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                color: "var(--color-text-tertiary)",
-                fontSize: 14,
-              }}
-            >
-              Нет страниц для визуализации.
+            <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", color: "var(--color-text-tertiary)", fontSize: 14 }}>
+              Нет страниц. Создайте страницы и добавьте [[wiki-ссылки]].
             </div>
           )}
         </div>

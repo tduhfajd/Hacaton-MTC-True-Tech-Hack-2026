@@ -51,6 +51,14 @@ export default function App() {
           <button
             type="button"
             className="wl-btn wl-btn-ghost"
+            onClick={() => window.dispatchEvent(new CustomEvent("wikilive-open-search"))}
+            title="Поиск страниц и таблиц (⌘P / Ctrl+P)"
+          >
+            🔍 Поиск
+          </button>
+          <button
+            type="button"
+            className="wl-btn wl-btn-ghost"
             onClick={() => setGraphOpen(true)}
             title="Граф связей между страницами"
           >
@@ -73,7 +81,7 @@ export default function App() {
         currentPageId={currentPageId}
       />
 
-      <SearchPalette />
+      <SearchPalette onOpenGraph={() => setGraphOpen(true)} />
     </div>
   );
 }
