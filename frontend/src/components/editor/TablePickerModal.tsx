@@ -141,7 +141,7 @@ export function TablePickerModal({ open, onClose, onPick }: Props) {
                       onMouseOut={(e) => { e.currentTarget.style.background = "var(--color-bg-primary)"; }}
                     >
                       <span style={{ fontWeight: 500, fontSize: 13 }}>
-                        {v.type === "Kanban" ? "📋" : "📊"} {v.name}
+                        {v.type === "Kanban" ? "📋" : v.type === "Calendar" ? "📅" : v.type === "Gallery" ? "◫" : v.type === "Gantt" ? "▰" : v.type === "Form" ? "📝" : "📊"} {v.name}
                       </span>
                       <span style={{ fontSize: 11, color: "var(--color-text-tertiary)", marginLeft: 8 }}>
                         {v.type}

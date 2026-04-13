@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper } from "@tiptap/react";
-import { getTableRecords, getTableFields, updateTableRow } from "../../api";
+import { getTableRecords, getTableFields, updateTableRow, type TableField } from "../../api";
 
 type RecordRow = { recordId?: string; fields: Record<string, unknown> };
 type SortDir = "asc" | "desc" | null;
-type DisplayMode = "Grid" | "Gallery" | "Kanban" | "Bar" | "Line" | "Donut";
+type DisplayMode = "Grid" | "Gallery" | "Kanban" | "Bar" | "Line" | "Donut" | "Calendar";
 type ChartDatum = { label: string; value: number };
+type FieldMeta = { name: string; type: string };
 const COUNT_METRIC = "__count__";
 
 const DISPLAY_MODES: Array<{ id: DisplayMode; label: string; icon: string }> = [
@@ -16,6 +17,7 @@ const DISPLAY_MODES: Array<{ id: DisplayMode; label: string; icon: string }> = [
   { id: "Bar", label: "Столбцы", icon: "▇" },
   { id: "Line", label: "Линия", icon: "〰" },
   { id: "Donut", label: "Кольцо", icon: "◔" },
+  { id: "Calendar", label: "Календарь", icon: "📅" },
 ];
 
 export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
@@ -36,6 +38,7 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
   const [editValue, setEditValue] = useState("");
   const [editErr, setEditErr] = useState<string | null>(null);
   const [fieldOrder, setFieldOrder] = useState<string[]>([]);
+  const [fieldMeta, setFieldMeta] = useState<FieldMeta[]>([]);
   const [labelCol, setLabelCol] = useState<string>("");
   const [metricCol, setMetricCol] = useState<string>("");
   const editRef = useRef<HTMLInputElement>(null);
@@ -51,13 +54,14 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
     setErr(null);
     try {
       const [json, fields] = await Promise.all([
-        getTableRecords(tableId, viewId || undefined),
+        getTableRecords(tableId),
         getTableFields(tableId).catch(() => []),
       ]);
       const recs = (json?.data?.records ?? []) as RecordRow[];
       setRecords(recs);
       if (fields.length > 0) {
-        setFieldOrder(fields.map((f) => f.name));
+        setFieldOrder(fields.map((f: TableField) => f.name));
+        setFieldMeta(fields.map((f: TableField) => ({ name: f.name, type: f.type })));
       }
       lastLoad.current = Date.now();
     } catch (e) {
@@ -66,7 +70,7 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
     } finally {
       setLoading(false);
     }
-  }, [tableId, viewId]);
+  }, [tableId]);
 
   useEffect(() => {
     void load();
@@ -377,97 +381,129 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
         )}
 
         {!loading && !err && records.length > 0 && displayMode === "Kanban" && (() => {
-          const groupCol = detectGroupColumn(columns, displayRecords);
+          const groupCol = detectGroupColumn(columns, displayRecords, fieldMeta);
           const cardTitleCol = columns.find((c) => c !== groupCol) ?? columns[0];
-          const detailCols = columns.filter((c) => c !== groupCol && c !== cardTitleCol);
+          const detailCols = columns.filter((c) => c !== groupCol && c !== cardTitleCol).slice(0, 4);
           const lanes = new Map<string, RecordRow[]>();
           for (const r of displayRecords) {
             const key = formatCell(r.fields[groupCol]) || "—";
             if (!lanes.has(key)) lanes.set(key, []);
             lanes.get(key)?.push(r);
           }
-          const laneColors: Record<string, string> = {};
-          const palette = ["#e0f2fe", "#fef3c7", "#d1fae5", "#fce7f3", "#ede9fe", "#ffedd5", "#e0e7ff", "#f1f5f9"];
+          const headerPalette = [
+            { bg: "#fef3c7", border: "#f59e0b", text: "#92400e" },
+            { bg: "#dbeafe", border: "#3b82f6", text: "#1e40af" },
+            { bg: "#d1fae5", border: "#10b981", text: "#065f46" },
+            { bg: "#fce7f3", border: "#ec4899", text: "#9d174d" },
+            { bg: "#ede9fe", border: "#8b5cf6", text: "#5b21b6" },
+            { bg: "#ffedd5", border: "#f97316", text: "#9a3412" },
+            { bg: "#e0e7ff", border: "#6366f1", text: "#3730a3" },
+            { bg: "#f1f5f9", border: "#94a3b8", text: "#334155" },
+          ];
           let ci = 0;
+          const laneStyles: Record<string, typeof headerPalette[0]> = {};
           for (const key of lanes.keys()) {
-            laneColors[key] = palette[ci % palette.length];
+            laneStyles[key] = headerPalette[ci % headerPalette.length];
             ci += 1;
           }
           return (
-            <div style={{ display: "flex", gap: 12, overflowX: "auto", paddingBottom: 4 }}>
-              {Array.from(lanes.entries()).map(([laneKey, laneRecords]) => (
-                <div
-                  key={laneKey}
-                  style={{
-                    minWidth: 200,
-                    maxWidth: 280,
-                    flex: "1 0 200px",
-                    background: laneColors[laneKey] ?? "#f1f5f9",
-                    borderRadius: "var(--radius-lg)",
-                    padding: 10,
-                  }}
-                >
+            <div style={{ display: "flex", gap: 10, overflowX: "auto", paddingBottom: 4 }}>
+              {Array.from(lanes.entries()).map(([laneKey, laneRecords]) => {
+                const style = laneStyles[laneKey];
+                return (
                   <div
+                    key={laneKey}
                     style={{
-                      fontWeight: 700,
-                      fontSize: 13,
-                      marginBottom: 8,
+                      minWidth: 210,
+                      maxWidth: 300,
+                      flex: "1 0 210px",
+                      background: "#f8f9fa",
+                      borderRadius: "var(--radius-lg)",
                       display: "flex",
-                      justifyContent: "space-between",
-                      alignItems: "center",
+                      flexDirection: "column",
                     }}
                   >
-                    <span>{laneKey}</span>
-                    <span
+                    <div
                       style={{
-                        fontSize: 11,
-                        fontWeight: 400,
-                        opacity: 0.7,
-                        background: "rgba(0,0,0,0.08)",
-                        borderRadius: 10,
-                        padding: "1px 7px",
+                        padding: "8px 10px",
+                        display: "flex",
+                        alignItems: "center",
+                        gap: 8,
+                        borderBottom: `2px solid ${style.border}`,
+                        background: style.bg,
+                        borderRadius: "var(--radius-lg) var(--radius-lg) 0 0",
                       }}
                     >
-                      {laneRecords.length}
-                    </span>
-                  </div>
-                  <div style={{ display: "flex", flexDirection: "column", gap: 6 }}>
-                    {laneRecords.map((r, ri) => (
-                      <div
-                        key={r.recordId ?? ri}
+                      <span
                         style={{
-                          background: "var(--color-bg-primary)",
-                          border: "1px solid var(--color-border)",
-                          borderRadius: "var(--radius-md)",
-                          padding: "8px 10px",
-                          fontSize: 13,
-                          boxShadow: "0 1px 2px rgba(0,0,0,0.04)",
+                          fontWeight: 600,
+                          fontSize: 12,
+                          color: style.text,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                          flex: 1,
                         }}
                       >
-                        <div
-                          style={{
-                            fontWeight: 600,
-                            marginBottom: detailCols.length ? 4 : 0,
-                            color: "var(--color-text-primary)",
-                          }}
-                        >
-                          {formatCell(r.fields[cardTitleCol]) || `#${ri + 1}`}
-                        </div>
-                        {detailCols.map((c) => {
-                          const val = formatCell(r.fields[c]);
-                          if (!val) return null;
-                          return (
-                            <div key={c} style={{ fontSize: 11, marginBottom: 2, color: "var(--color-text-secondary)" }}>
-                              <span style={{ color: "var(--color-text-tertiary)" }}>{c}: </span>
-                              {val}
+                        {laneKey}
+                      </span>
+                      <span
+                        style={{
+                          fontSize: 11,
+                          fontWeight: 600,
+                          color: style.text,
+                          background: "rgba(255,255,255,0.6)",
+                          borderRadius: 10,
+                          padding: "1px 8px",
+                          minWidth: 20,
+                          textAlign: "center",
+                        }}
+                      >
+                        {laneRecords.length}
+                      </span>
+                    </div>
+                    <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8, flex: 1 }}>
+                      {laneRecords.map((r, ri) => {
+                        const title = formatCell(r.fields[cardTitleCol]) || `#${ri + 1}`;
+                        return (
+                          <div
+                            key={r.recordId ?? ri}
+                            style={{
+                              background: "var(--color-bg-primary)",
+                              border: "1px solid var(--color-border)",
+                              borderRadius: "var(--radius-md)",
+                              padding: "8px 10px",
+                              fontSize: 12,
+                              boxShadow: "0 1px 3px rgba(0,0,0,0.06)",
+                            }}
+                          >
+                            <div
+                              style={{
+                                fontWeight: 600,
+                                fontSize: 13,
+                                color: "var(--color-text-primary)",
+                                marginBottom: detailCols.length ? 6 : 0,
+                              }}
+                            >
+                              {title}
                             </div>
-                          );
-                        })}
-                      </div>
-                    ))}
+                            {detailCols.map((c) => {
+                              const val = formatCell(r.fields[c]);
+                              if (!val) return null;
+                              return (
+                                <div key={c} style={{ display: "flex", gap: 4, alignItems: "baseline", marginBottom: 2 }}>
+                                  <span style={{ fontSize: 10, color: "var(--color-text-tertiary)", flexShrink: 0 }}>{c}:</span>
+                                  <span style={{ fontSize: 11, color: "var(--color-text-secondary)", overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>{val}</span>
+                                </div>
+                              );
+                            })}
+                          </div>
+                        );
+                      })}
+                    </div>
                   </div>
-                </div>
-              ))}
+                );
+              })}
             </div>
           );
         })()}
@@ -506,6 +542,10 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
           ) : (
             <ChartUnsupportedState />
           )
+        )}
+
+        {!loading && !err && records.length > 0 && displayMode === "Calendar" && (
+          <CalendarView records={displayRecords} columns={columns} fieldMeta={fieldMeta} />
         )}
 
         {!loading && !err && records.length > 0 && displayMode === "Grid" && (
@@ -786,6 +826,206 @@ function DonutChart({ data }: { data: ChartDatum[] }) {
   );
 }
 
+function CalendarView({ records, columns, fieldMeta }: { records: RecordRow[]; columns: string[]; fieldMeta: FieldMeta[] }) {
+  const [monthOffset, setMonthOffset] = useState(0);
+
+  const dateCols = useMemo(() => {
+    const dtFields = fieldMeta
+      .filter((f) => f.type === "DateTime" && columns.includes(f.name))
+      .map((f) => f.name);
+    if (dtFields.length === 0) {
+      for (const col of columns) {
+        if (records.some((r) => {
+          const v = r.fields[col];
+          return (typeof v === "number" && v > 1_000_000_000) || (typeof v === "string" && /^\d{4}-\d{2}-\d{2}/.test(v));
+        })) {
+          dtFields.push(col);
+        }
+      }
+    }
+    return dtFields;
+  }, [columns, records, fieldMeta]);
+
+  const startCol = dateCols[0] ?? null;
+  const endCol = dateCols.length > 1 ? dateCols[1] : null;
+  const titleCol = columns.find((c) => !dateCols.includes(c)) ?? columns[0] ?? "";
+
+  const baseDate = useMemo(() => {
+    if (!startCol) return new Date();
+    for (const r of records) {
+      const d = parseDate(r.fields[startCol]);
+      if (d) return d;
+    }
+    return new Date();
+  }, [startCol, records]);
+
+  const viewDate = useMemo(() => {
+    const d = new Date(baseDate);
+    d.setMonth(d.getMonth() + monthOffset);
+    return d;
+  }, [baseDate, monthOffset]);
+
+  const year = viewDate.getFullYear();
+  const month = viewDate.getMonth();
+  const firstDay = new Date(year, month, 1);
+  const startDow = (firstDay.getDay() + 6) % 7;
+  const daysInMonth = new Date(year, month + 1, 0).getDate();
+
+  type CalEntry = { record: RecordRow; startDay: number; endDay: number; title: string; colorIdx: number };
+
+  const entries = useMemo(() => {
+    if (!startCol) return [];
+    const out: CalEntry[] = [];
+    const monthStart = new Date(year, month, 1);
+    const monthEnd = new Date(year, month, daysInMonth, 23, 59, 59);
+    records.forEach((r, idx) => {
+      const s = parseDate(r.fields[startCol]);
+      if (!s) return;
+      const e = endCol ? parseDate(r.fields[endCol]) ?? s : s;
+      if (s > monthEnd || e < monthStart) return;
+      const sd = s < monthStart ? 1 : s.getDate();
+      const ed = e > monthEnd ? daysInMonth : e.getDate();
+      out.push({ record: r, startDay: sd, endDay: ed, title: formatCell(r.fields[titleCol]) || `#${idx + 1}`, colorIdx: idx });
+    });
+    return out;
+  }, [startCol, endCol, titleCol, records, year, month, daysInMonth]);
+
+  const byDay = useMemo(() => {
+    const map = new Map<number, CalEntry[]>();
+    for (const entry of entries) {
+      for (let d = entry.startDay; d <= entry.endDay; d++) {
+        if (!map.has(d)) map.set(d, []);
+        map.get(d)!.push(entry);
+      }
+    }
+    return map;
+  }, [entries]);
+
+  if (!startCol) {
+    return (
+      <div className="wl-banner wl-banner-info" style={{ fontSize: 12 }}>
+        Для календаря нужен столбец с датами (DateTime или формат YYYY-MM-DD).
+      </div>
+    );
+  }
+
+  const WEEKDAYS = ["Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс"];
+  const MONTHS_RU = ["Январь", "Февраль", "Март", "Апрель", "Май", "Июнь", "Июль", "Август", "Сентябрь", "Октябрь", "Ноябрь", "Декабрь"];
+  const BAR_COLORS = ["#7c5cfc", "#0070e0", "#10b981", "#f59e0b", "#ec4899", "#f97316", "#6366f1", "#14b8a6", "#8b5cf6", "#ef4444"];
+  const today = new Date();
+  const isTodayDay = (day: number) => today.getFullYear() === year && today.getMonth() === month && today.getDate() === day;
+  const cells: (number | null)[] = [];
+  for (let i = 0; i < startDow; i++) cells.push(null);
+  for (let d = 1; d <= daysInMonth; d++) cells.push(d);
+  while (cells.length % 7 !== 0) cells.push(null);
+
+  function goToday() {
+    const t = new Date();
+    const diff = (t.getFullYear() - baseDate.getFullYear()) * 12 + (t.getMonth() - baseDate.getMonth());
+    setMonthOffset(diff);
+  }
+
+  return (
+    <div>
+      <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between", marginBottom: 10, gap: 8 }}>
+        <button type="button" className="wl-btn wl-btn-ghost" onClick={() => setMonthOffset((o) => o - 1)} style={{ fontSize: 16, padding: "2px 8px" }}>‹</button>
+        <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
+          <span style={{ fontWeight: 600, fontSize: 14 }}>{MONTHS_RU[month]} {year}</span>
+          <button type="button" className="wl-btn wl-btn-ghost" onClick={goToday} style={{ fontSize: 11, padding: "2px 8px" }}>Сегодня</button>
+        </div>
+        <button type="button" className="wl-btn wl-btn-ghost" onClick={() => setMonthOffset((o) => o + 1)} style={{ fontSize: 16, padding: "2px 8px" }}>›</button>
+      </div>
+      <div style={{ display: "grid", gridTemplateColumns: "repeat(7, 1fr)", gap: 1, background: "var(--color-border)", border: "1px solid var(--color-border)", borderRadius: "var(--radius-lg)", overflow: "hidden" }}>
+        {WEEKDAYS.map((wd) => (
+          <div key={wd} style={{ padding: "6px 4px", textAlign: "center", fontSize: 11, fontWeight: 600, color: "var(--color-text-tertiary)", background: "var(--color-bg-secondary)" }}>
+            {wd}
+          </div>
+        ))}
+        {cells.map((day, i) => {
+          const dayEntries = day ? byDay.get(day) ?? [] : [];
+          return (
+            <div
+              key={i}
+              style={{
+                minHeight: 80,
+                padding: "2px 3px",
+                background: day ? "var(--color-bg-primary)" : "var(--color-bg-secondary)",
+                opacity: day ? 1 : 0.35,
+              }}
+            >
+              {day != null && (
+                <>
+                  <div style={{
+                    fontSize: 11,
+                    fontWeight: isTodayDay(day) ? 700 : 400,
+                    color: isTodayDay(day) ? "#fff" : "var(--color-text-secondary)",
+                    marginBottom: 3,
+                    textAlign: "center",
+                    width: 22,
+                    height: 22,
+                    lineHeight: "22px",
+                    borderRadius: "50%",
+                    background: isTodayDay(day) ? "#7c5cfc" : "transparent",
+                    marginLeft: "auto",
+                  }}>
+                    {day}
+                  </div>
+                  {dayEntries.slice(0, 3).map((entry) => {
+                    const isStart = entry.startDay === day;
+                    const isEnd = entry.endDay === day;
+                    const spans = entry.endDay > entry.startDay;
+                    const color = BAR_COLORS[entry.colorIdx % BAR_COLORS.length];
+                    return (
+                      <div
+                        key={entry.record.recordId ?? entry.title}
+                        title={entry.title}
+                        style={{
+                          fontSize: 10,
+                          lineHeight: "16px",
+                          padding: isStart ? "0 4px" : "0 2px",
+                          marginBottom: 1,
+                          marginLeft: isStart || !spans ? 0 : -3,
+                          marginRight: isEnd || !spans ? 0 : -3,
+                          borderRadius: isStart && isEnd ? 3 : isStart ? "3px 0 0 3px" : isEnd ? "0 3px 3px 0" : 0,
+                          background: color + "20",
+                          borderLeft: isStart ? `3px solid ${color}` : "none",
+                          color: color,
+                          fontWeight: 500,
+                          overflow: "hidden",
+                          textOverflow: "ellipsis",
+                          whiteSpace: "nowrap",
+                        }}
+                      >
+                        {isStart ? entry.title : "\u00A0"}
+                      </div>
+                    );
+                  })}
+                  {dayEntries.length > 3 && (
+                    <div style={{ fontSize: 9, color: "var(--color-text-tertiary)", textAlign: "center" }}>+{dayEntries.length - 3}</div>
+                  )}
+                </>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function parseDate(value: unknown): Date | null {
+  if (!value) return null;
+  if (typeof value === "number" && value > 1_000_000_000) {
+    const d = new Date(value > 1e12 ? value : value * 1000);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  if (typeof value === "string") {
+    const d = new Date(value);
+    return isNaN(d.getTime()) ? null : d;
+  }
+  return null;
+}
+
 function ChartUnsupportedState() {
   return (
     <div className="wl-banner wl-banner-info" style={{ fontSize: 12 }}>
@@ -821,7 +1061,7 @@ function buildChartData(records: RecordRow[], labelCol: string, metricCol: strin
 }
 
 function normalizeDisplayMode(value: string): DisplayMode {
-  if (value === "Gallery" || value === "Kanban" || value === "Bar" || value === "Line" || value === "Donut") {
+  if (value === "Gallery" || value === "Kanban" || value === "Bar" || value === "Line" || value === "Donut" || value === "Calendar") {
     return value;
   }
   return "Grid";
@@ -839,6 +1079,8 @@ function modeIcon(mode: DisplayMode): string {
       return "📉";
     case "Donut":
       return "🥯";
+    case "Calendar":
+      return "📅";
     default:
       return "📊";
   }
@@ -852,14 +1094,23 @@ function isTabularMode(mode: DisplayMode): boolean {
   return mode === "Grid" || mode === "Gallery" || mode === "Kanban";
 }
 
-function detectGroupColumn(columns: string[], records: RecordRow[]): string {
+function detectGroupColumn(columns: string[], records: RecordRow[], meta: FieldMeta[] = []): string {
+  const SELECT_TYPES = new Set(["SingleSelect", "MultiSelect"]);
+  const selectCol = meta.find((f) => SELECT_TYPES.has(f.type) && columns.includes(f.name));
+  if (selectCol) {
+    const unique = new Set(records.map((r) => formatCell(r.fields[selectCol.name])));
+    if (unique.size >= 2) return selectCol.name;
+  }
+
   let best = columns[0];
-  let bestRatio = Infinity;
+  let bestScore = -Infinity;
   for (const col of columns) {
     const unique = new Set(records.map((r) => formatCell(r.fields[col])));
+    if (unique.size < 2) continue;
     const ratio = unique.size / Math.max(records.length, 1);
-    if (unique.size >= 2 && ratio < bestRatio) {
-      bestRatio = ratio;
+    const score = ratio >= 0.8 ? 0 : (1 - Math.abs(ratio - 0.2)) * 10;
+    if (score > bestScore) {
+      bestScore = score;
       best = col;
     }
   }

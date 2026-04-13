@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useNavigate } from "react-router-dom";
 import type { Editor } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
 import Underline from "@tiptap/extension-underline";
@@ -84,9 +85,13 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const [online, setOnline] = useState(() => navigator.onLine);
   const [pendingDraft, setPendingDraft] = useState<PageDraft | null>(null);
   const [aiAction, setAiAction] = useState<{ action: AiAction; text: string } | null>(null);
+  const navigate = useNavigate();
 
   const collabUser = useMemo(() => getCollabUser(), []);
   const { ydoc, provider, status: collabStatus, peers } = useWikiCollab(page.id, collabUser);
+
+  const navigateRef = useRef(navigate);
+  navigateRef.current = navigate;
 
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idbTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -354,7 +359,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         }),
         Underline,
         Link.configure({
-          openOnClick: true,
+          openOnClick: false,
           autolink: true,
           HTMLAttributes: {
             class: "wiki-link-external",
@@ -483,6 +488,28 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           scrollTreshold: 80,
         }),
       ],
+      editorProps: {
+        handleDOMEvents: {
+          click: (_view, event) => {
+            const target = event.target as HTMLElement;
+            const wikiLink = target.closest("a.wiki-link");
+            if (wikiLink) {
+              event.preventDefault();
+              const pid = wikiLink.getAttribute("data-wiki-page-id");
+              if (pid) navigateRef.current(`/page/${pid}`);
+              return true;
+            }
+            const extLink = target.closest("a.wiki-link-external");
+            if (extLink) {
+              event.preventDefault();
+              const href = extLink.getAttribute("href");
+              if (href) window.open(href, "_blank", "noopener");
+              return true;
+            }
+            return false;
+          },
+        },
+      },
       onUpdate: ({ editor }) => {
         scheduleSave(JSON.stringify(editor.getJSON()));
       },
