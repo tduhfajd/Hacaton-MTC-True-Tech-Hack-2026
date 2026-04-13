@@ -40,6 +40,25 @@ docker compose up --build
 3. Collab стартует с файловым storage в `/data/collab` и проходит healthcheck
 4. Frontend стартует после backend/collab
 5. Nginx проксирует `/api/*` на backend, остальное — SPA
+6. WebSocket collab идёт через same-origin proxy `/collab`, поэтому фронтенду не нужен отдельный внешний порт `1234`
+
+## Вариант 1b: Публичный сервер за reverse proxy
+
+Если на сервере уже есть общий `nginx-proxy` / `acme-companion`, используйте
+отдельный compose-файл:
+
+```bash
+git clone <repo-url> && cd wikilive
+cp .env.example .env
+docker compose -p wikilive -f docker-compose.server.yml up -d --build
+```
+
+`docker-compose.server.yml`:
+
+- не публикует `backend` и `collab` наружу напрямую;
+- подключает `frontend` к внешней сети `nginx-net`;
+- публикует домен через `VIRTUAL_HOST` / `LETSENCRYPT_HOST`;
+- проксирует collab по `wss://<domain>/collab`.
 
 ## Вариант 2: Без Docker (локальная разработка)
 
@@ -133,6 +152,14 @@ curl http://localhost:3000/api/ai/status
 curl -X POST http://localhost:3000/api/pages \
   -H 'Content-Type: application/json' \
   -d '{"title":"Тестовая страница"}'
+```
+
+Для публичного домена за reverse proxy:
+
+```bash
+curl https://<domain>/actuator/health
+curl https://<domain>/collab/health
+curl https://<domain>/api/pages
 ```
 
 Полный предзащитный прогон: [SMOKE-CHECKLIST.md](./SMOKE-CHECKLIST.md)

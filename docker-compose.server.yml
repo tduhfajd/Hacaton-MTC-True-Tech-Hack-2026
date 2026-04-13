@@ -1,0 +1,80 @@
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: wikilive
+      POSTGRES_USER: wikilive
+      POSTGRES_PASSWORD: wikilive
+    volumes:
+      - wikilive_pg:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U wikilive -d wikilive"]
+      interval: 3s
+      timeout: 5s
+      retries: 10
+
+  collab:
+    build: ./collab
+    restart: unless-stopped
+    environment:
+      COLLAB_STORE_DIR: /data/collab
+    expose:
+      - "1234"
+    volumes:
+      - wikilive_collab:/data/collab
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:1234/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+  backend:
+    build: ./backend
+    restart: unless-stopped
+    environment:
+      SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/wikilive
+      SPRING_DATASOURCE_USERNAME: wikilive
+      SPRING_DATASOURCE_PASSWORD: wikilive
+      MOCK_TABLES: ${MOCK_TABLES:-true}
+      MWS_TABLES_TOKEN: ${MWS_TABLES_TOKEN:-}
+      MWS_TABLES_BASE_URL: ${MWS_TABLES_BASE_URL:-https://tables.mws.ru/fusion/v1/datasheets}
+      MWS_TABLE_CATALOG: ${MWS_TABLE_CATALOG:-}
+      MWS_SPACE_ID: ${MWS_SPACE_ID:-}
+      MWS_GPT_API_KEY: ${MWS_GPT_API_KEY:-}
+      MWS_GPT_BASE_URL: ${MWS_GPT_BASE_URL:-https://api.gpt.mws.ru}
+    depends_on:
+      db:
+        condition: service_healthy
+    expose:
+      - "8080"
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:8080/actuator/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  frontend:
+    build: ./frontend
+    restart: unless-stopped
+    environment:
+      VIRTUAL_HOST: mwstables.vadimevgrafov.ru
+      LETSENCRYPT_HOST: mwstables.vadimevgrafov.ru
+      LETSENCRYPT_EMAIL: vadim@vadimevgrafov.ru
+      VIRTUAL_PORT: 80
+    depends_on:
+      - backend
+      - collab
+    networks:
+      - default
+      - nginx-net
+
+volumes:
+  wikilive_pg:
+  wikilive_collab:
+
+networks:
+  nginx-net:
+    external: true
