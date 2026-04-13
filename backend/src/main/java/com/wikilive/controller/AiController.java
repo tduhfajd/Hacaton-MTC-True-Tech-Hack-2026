@@ -80,7 +80,9 @@ public class AiController {
                 ai.chatStream(systemPrompt, userMessage, chunk -> {
                     try {
                         emitter.send(SseEmitter.event().data(Map.of("text", chunk)));
-                    } catch (Exception ignored) {}
+                    } catch (java.io.IOException e) {
+                        throw new RuntimeException("Client disconnected", e);
+                    }
                 });
                 emitter.send(SseEmitter.event().name("done").data("[DONE]"));
                 emitter.complete();

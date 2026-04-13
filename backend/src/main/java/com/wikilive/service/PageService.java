@@ -32,13 +32,16 @@ public class PageService {
     private final PageLinkRepository pageLinks;
     private final PageVersionRepository versions;
     private final LinkIndexService linkIndex;
+    private final com.wikilive.repo.CommentRepository comments;
 
     public PageService(WikiPageRepository pages, PageLinkRepository pageLinks,
-                       PageVersionRepository versions, LinkIndexService linkIndex) {
+                       PageVersionRepository versions, LinkIndexService linkIndex,
+                       com.wikilive.repo.CommentRepository comments) {
         this.pages = pages;
         this.pageLinks = pageLinks;
         this.versions = versions;
         this.linkIndex = linkIndex;
+        this.comments = comments;
     }
 
     @Transactional(readOnly = true)
@@ -108,6 +111,7 @@ public class PageService {
     @Transactional
     public void delete(UUID id) {
         if (!pages.existsById(id)) throw notFound(id);
+        comments.deleteAll(comments.findByPageIdOrderByCreatedAtDesc(id));
         pageLinks.deleteByFromPageId(id);
         versions.deleteAll(versions.findByPageIdOrderByRevisionDesc(id));
         pages.deleteById(id);

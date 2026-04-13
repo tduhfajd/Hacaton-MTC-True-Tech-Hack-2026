@@ -4,8 +4,14 @@ import com.wikilive.model.WikiPage;
 import java.util.List;
 import java.util.UUID;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface WikiPageRepository extends JpaRepository<WikiPage, UUID> {
 
     List<WikiPage> findAllByOrderByUpdatedAtDesc();
+
+    @Query("SELECT p FROM WikiPage p WHERE LOWER(p.title) LIKE LOWER(CONCAT('%', :q, '%')) " +
+           "OR LOWER(p.content) LIKE LOWER(CONCAT('%', :q, '%')) ORDER BY p.updatedAt DESC")
+    List<WikiPage> searchByQuery(@Param("q") String q);
 }

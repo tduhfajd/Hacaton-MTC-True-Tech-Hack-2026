@@ -1,6 +1,7 @@
 services:
   db:
     image: postgres:16-alpine
+    restart: unless-stopped
     environment:
       POSTGRES_DB: wikilive
       POSTGRES_USER: wikilive
@@ -15,6 +16,7 @@ services:
 
   collab:
     build: ./collab
+    restart: unless-stopped
     environment:
       COLLAB_STORE_DIR: /data/collab
     ports:
@@ -32,11 +34,12 @@ services:
 
   backend:
     build: ./backend
+    restart: unless-stopped
     environment:
       SPRING_DATASOURCE_URL: jdbc:postgresql://db:5432/wikilive
       SPRING_DATASOURCE_USERNAME: wikilive
       SPRING_DATASOURCE_PASSWORD: wikilive
-      MOCK_TABLES: ${MOCK_TABLES:-true}
+      MOCK_TABLES: ${MOCK_TABLES:-false}
       MWS_TABLES_TOKEN: ${MWS_TABLES_TOKEN:-}
       MWS_TABLES_BASE_URL: ${MWS_TABLES_BASE_URL:-https://tables.mws.ru/fusion/v1/datasheets}
       MWS_TABLE_CATALOG: ${MWS_TABLE_CATALOG:-}
@@ -60,8 +63,11 @@ services:
     ports:
       - "3000:80"
     depends_on:
-      - backend
-      - collab
+      backend:
+        condition: service_healthy
+      collab:
+        condition: service_healthy
+    restart: unless-stopped
 
 volumes:
   wikilive_pg:
