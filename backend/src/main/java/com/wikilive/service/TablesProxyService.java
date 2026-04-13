@@ -12,6 +12,8 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -22,6 +24,7 @@ import org.springframework.web.util.UriComponentsBuilder;
 public class TablesProxyService {
 
     private static final String DEFAULT_BASE = "https://tables.mws.ru/fusion/v1/datasheets";
+    private static final Logger log = LoggerFactory.getLogger(TablesProxyService.class);
 
     private final ObjectMapper objectMapper;
     private final HttpClient httpClient = HttpClient.newBuilder().connectTimeout(Duration.ofSeconds(15)).build();
@@ -51,16 +54,18 @@ public class TablesProxyService {
             return parseCatalogOrDefault();
         }
         List<TableSummaryDto> catalog = parseCatalogJson();
+        if (spaceId != null && !spaceId.isBlank()) {
+            return fetchTablesFromSpace(catalog);
+        }
         if (!catalog.isEmpty()) {
             return catalog;
         }
-        if (spaceId != null && !spaceId.isBlank()) {
-            return fetchTablesFromSpace();
-        }
-        return parseCatalogOrDefault();
+        throw new ResponseStatusException(
+                HttpStatus.NOT_IMPLEMENTED,
+                "MWS Tables catalog is not configured. Set MWS_SPACE_ID or provide MWS_TABLE_CATALOG.");
     }
 
-    private List<TableSummaryDto> fetchTablesFromSpace() {
+    private List<TableSummaryDto> fetchTablesFromSpace(List<TableSummaryDto> fallbackCatalog) {
         try {
             String rootUrl = (baseUrl == null || baseUrl.isBlank()) ? "https://tables.mws.ru/fusion/v1" : baseUrl.replaceAll("/datasheets$", "");
             if (rootUrl.endsWith("/datasheets")) rootUrl = rootUrl.substring(0, rootUrl.length() - 11);
@@ -78,7 +83,13 @@ public class TablesProxyService {
             }
             return out;
         } catch (Exception e) {
-            return parseCatalogOrDefault();
+            if (!fallbackCatalog.isEmpty()) {
+                log.warn("MWS tables discovery failed, using configured catalog fallback: {}", e.getMessage());
+                return fallbackCatalog;
+            }
+            throw new ResponseStatusException(
+                    HttpStatus.BAD_GATEWAY,
+                    "MWS tables discovery failed and no fallback catalog is configured: " + e.getMessage());
         }
     }
 
@@ -186,16 +197,6 @@ public class TablesProxyService {
         return List.of(
                 new TableSummaryDto("demo-products", "Демо: товары", "demo-view"),
                 new TableSummaryDto("demo-tasks", "Демо: задачи", "demo-view"));
-    }
-
-    private List<TableSummaryDto> parseCatalogOrEmpty() {
-        List<TableSummaryDto> parsed = parseCatalogJson();
-        if (parsed.isEmpty()) {
-            throw new ResponseStatusException(
-                    HttpStatus.NOT_IMPLEMENTED,
-                    "Configure MWS_TABLE_CATALOG JSON to list tables when MOCK_TABLES=false");
-        }
-        return parsed;
     }
 
     private List<TableSummaryDto> parseCatalogJson() {

@@ -112,7 +112,8 @@ sequenceDiagram
             FE->>IDB: Кэшировать страницу (cache-first)
         else revision конфликт
             BE-->>FE: 409 Conflict
-            FE->>FE: Перезагрузить страницу
+            FE->>IDB: Сохранить conflict draft
+            FE->>FE: Показать restore path пользователю
         end
     else Офлайн
         FE->>IDB: Добавить в sync queue
@@ -138,7 +139,9 @@ sequenceDiagram
     HP->>B: Y.js update (CRDT merge)
     B->>HP: Y.js update (набор текста)
     HP->>A: Y.js update (CRDT merge)
+    HP->>HP: onStoreDocument() → disk snapshot
     Note over A,B: Курсоры видны в реальном времени
+    Note over HP: При restart → onLoadDocument() восстанавливает Y.js doc с диска
 ```
 
 ### Вставка таблицы MWS
@@ -285,7 +288,8 @@ graph LR
 - **Cache-first загрузка:** страницы и список страниц сначала отображаются из IndexedDB (мгновенно), затем обновляются с сервера в фоне
 - **Offline queue:** при потере сети правки накапливаются в `sync-queue`; при восстановлении `useOfflineSync` автоматически отправляет их на сервер
 - **Дедупликация:** при повторных правках одной страницы в queue хранится только последняя версия
-- **Конфликты:** если при sync сервер вернул `409 Conflict`, запись удаляется из очереди (побеждает серверная версия)
+- **Конфликты:** если при sync сервер вернул `409 Conflict`, локальные правки сохраняются как recoverable conflict draft; UI показывает explicit restore path вместо silent discard
+- **Разделение истины:** low-latency live state живёт в Y.js/Hocuspocus, durable revisioned state — в Postgres; автосохранение и collab persistence связывают эти два слоя
 
 ## Модель данных
 
@@ -343,7 +347,7 @@ erDiagram
 |------|-----------|--------|
 | Frontend | React, TypeScript, Vite, TipTap 2, Y.js, idb-keyval | React 18.3, TS 5.6, Vite 5.4 |
 | Backend | Spring Boot, Java, JPA / Hibernate, PostgreSQL | Spring Boot 3.3, Java 21, PG 16 |
-| Collab | Node.js, @hocuspocus/server | Node 20, Hocuspocus 3.x |
+| Collab | Node.js, @hocuspocus/server | Node 20, Hocuspocus 2.x |
 | Infra | Docker Compose, Nginx (SPA + reverse proxy) | Docker 24+ |
 | External | MWS Tables API, MWS GPT API | — |
 
@@ -352,10 +356,10 @@ erDiagram
 | # | Решение | Альтернативы | Обоснование |
 |---|---------|-------------|-------------|
 | ADR-001 | TipTap 2 (ProseMirror) | Slate.js, Lexical, Quill | Зрелая extensibility, нативная привязка к Y.js, NodeViews для custom-блоков, MIT |
-| ADR-002 | Y.js + Hocuspocus (CRDT) | ShareDB, Liveblocks, OT | Conflict-free без сервера координации, awareness API, MIT |
+| ADR-002 | Y.js + Hocuspocus (CRDT + disk-backed persistence) | ShareDB, Liveblocks, OT | Conflict-free без сервера координации, awareness API, быстрый live-sync и восстановление документа после restart collab |
 | ADR-003 | Spring Boot 3 (Java 21) | Express, FastAPI | Рекомендованный стек задания, JPA для PostgreSQL, удобный BFF proxy |
-| ADR-004 | BFF-прокси к MWS Tables | Прямые запросы с фронта | Токены не утекают в браузер, мок-режим, авто-обнаружение таблиц, кеширование |
-| ADR-005 | IndexedDB (idb-keyval) | localStorage, SessionStorage | Offline-first, нет лимита 5MB, асинхронные операции, cache-first + sync queue |
+| ADR-004 | BFF-прокси к MWS Tables с честной деградацией | Прямые запросы с фронта | Токены не утекают в браузер, мок-режим в dev, live discovery из Space и explicit fallback через configured catalog вместо silent demo substitution |
+| ADR-005 | IndexedDB (idb-keyval) | localStorage, SessionStorage | Offline-first, нет лимита 5MB, асинхронные операции, cache-first + sync queue + recoverable conflict drafts |
 | ADR-006 | CSS-переменные (Design Kit) | Tailwind, styled-components | Единый источник истины из Figma, без runtime зависимостей |
 | ADR-007 | SSE для AI streaming | WebSocket, long polling | Стандарт HTTP, работает через Nginx, простой fallback |
 

@@ -74,7 +74,7 @@
 **Response:** `200` — обновлённый объект Page (с `revision: 6`).
 
 **Ошибки:**
-- `409 Conflict` — revision не совпадает (параллельное редактирование). Клиент должен перезагрузить страницу.
+- `409 Conflict` — revision не совпадает. Клиент не должен silently discard-ить локальные правки: текущая реализация сохраняет conflict draft и предлагает restore path.
 
 ### `DELETE /api/pages/{id}`
 
@@ -210,9 +210,27 @@
 
 Toggle resolve/unresolve.
 
+Комментарий ищется в рамках конкретного `pageId`. Если `cid` не принадлежит странице, возвращается `404`.
+
+### `PUT /api/pages/{pageId}/comments/{cid}`
+
+Обновить текст комментария.
+
+**Request:**
+```json
+{
+  "content": "Уточнил формулировку",
+  "rangeFrom": 42,
+  "rangeTo": 67,
+  "author": "Вадим"
+}
+```
+
 ### `DELETE /api/pages/{pageId}/comments/{cid}`
 
 Удалить комментарий.
+
+Комментарий удаляется только если найден в рамках указанной страницы, иначе возвращается `404`.
 
 ---
 
@@ -222,7 +240,13 @@ Toggle resolve/unresolve.
 
 ### `GET /api/tables`
 
-Список таблиц пространства. Если задан `MWS_SPACE_ID` — автоматически загружает из `GET /spaces/{spaceId}/nodes`. Иначе — из `MWS_TABLE_CATALOG` или демо-данные.
+Список таблиц пространства.
+
+Поведение:
+- `MOCK_TABLES=true` или пустой токен → демо-данные;
+- если задан `MWS_SPACE_ID` → live discovery через `GET /spaces/{spaceId}/nodes`;
+- если discovery недоступен, используется только явно заданный `MWS_TABLE_CATALOG`;
+- если `MOCK_TABLES=false`, discovery упал и fallback не задан, endpoint возвращает ошибку, а не подменяет ответ демо-каталогом.
 
 **Response:**
 ```json
@@ -338,6 +362,10 @@ data:[DONE]
 ### `GET /actuator/health`
 
 Healthcheck бэкенда и PostgreSQL.
+
+### `GET http://localhost:1234/health`
+
+Healthcheck collab-сервиса.
 
 **Response:**
 ```json

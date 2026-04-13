@@ -9,6 +9,10 @@ export type PageDraft = {
   contentJson: string;
   revision: number;
   savedAt: number;
+  kind?: "local" | "conflict";
+  serverRevision?: number;
+  conflictDetectedAt?: number;
+  conflictReason?: string;
 };
 
 function draftKey(pageId: string) {
@@ -17,6 +21,21 @@ function draftKey(pageId: string) {
 
 export async function saveDraft(d: PageDraft): Promise<void> {
   await set(draftKey(d.pageId), d);
+}
+
+export async function saveConflictDraft(
+  d: Omit<PageDraft, "kind" | "conflictDetectedAt"> & {
+    serverRevision?: number;
+    conflictReason?: string;
+  }
+): Promise<PageDraft> {
+  const draft: PageDraft = {
+    ...d,
+    kind: "conflict",
+    conflictDetectedAt: Date.now(),
+  };
+  await saveDraft(draft);
+  return draft;
 }
 
 export async function loadDraft(pageId: string): Promise<PageDraft | undefined> {

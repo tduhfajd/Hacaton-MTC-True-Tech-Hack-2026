@@ -6,7 +6,7 @@
 |------|-----------|--------|
 | Frontend | React, TypeScript, Vite, TipTap 2, Y.js | React 18, TS 5.6, Vite 5 |
 | Backend | Spring Boot, Java, JPA, PostgreSQL | Spring Boot 3.3, Java 21, PG 16 |
-| Collab | Node.js, Hocuspocus | Node 20, Hocuspocus 3 |
+| Collab | Node.js, Hocuspocus | Node 20, Hocuspocus 2 |
 | Infra | Docker Compose, Nginx | Docker 24+ |
 
 ## Структура кода
@@ -66,8 +66,9 @@ src/main/java/com/wikilive/
 │   ├── PageList.tsx              # Список страниц + шаблоны
 │   └── PageEditorView.tsx        # Обёртка редактора + sidebar
 ├── hooks/useWikiCollab.ts        # Y.js + Hocuspocus hook
+├── hooks/useOfflineSync.ts       # Flush sync queue + conflict draft recovery
 └── lib/
-    ├── draftStore.ts             # IndexedDB черновики
+    ├── draftStore.ts             # IndexedDB: drafts, cache, sync queue, conflict drafts
     ├── exportMarkdown.ts         # MD + PDF экспорт
     ├── textDiff.ts               # Visual word diff
     └── collabIdentity.ts         # Имя + цвет пользователя
@@ -93,3 +94,5 @@ src/main/java/com/wikilive/
 - `kebab-case` в URL
 - UUID для идентификаторов
 - Optimistic locking через `revision`
+- Комментарии всегда адресуются в границе `pageId + commentId`
+- Табличный BFF не должен silently подменять live integration demo-ответом при `MOCK_TABLES=false`

@@ -9,7 +9,15 @@ import Placeholder from "@tiptap/extension-placeholder";
 import GlobalDragHandle from "tiptap-extension-global-drag-handle";
 import type { Page } from "../../api";
 import { getPage, savePage, deletePage, getTableRecords, getTableFields, type PageSummary, type TableSummary } from "../../api";
-import { clearDraft, loadDraft, saveDraft, pushSyncQueue, cachePage, type PageDraft } from "../../lib/draftStore";
+import {
+  clearDraft,
+  loadDraft,
+  saveDraft,
+  saveConflictDraft,
+  pushSyncQueue,
+  cachePage,
+  type PageDraft,
+} from "../../lib/draftStore";
 import { EmbeddedTable } from "./extensions/embeddedTable";
 import { CalloutBlock } from "./extensions/calloutBlock";
 import { SlashCommand } from "./extensions/slashCommand";
@@ -32,7 +40,7 @@ import { markdownToHtml } from "../../lib/markdownToHtml";
 import type { AiAction } from "../../api";
 import { patchPageMeta } from "../../api";
 
-type SaveState = "saved" | "saving" | "dirty" | "error";
+type SaveState = "saved" | "saving" | "dirty" | "error" | "conflict";
 
 const DEBOUNCE_SAVE_MS = 1500;
 const DEBOUNCE_IDB_MS = 400;
@@ -155,39 +163,44 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         if (e instanceof Error && e.message === "conflict") {
           try {
             const fresh = await getPage(page.id);
-            revisionRef.current = fresh.revision;
-            setRevision(fresh.revision);
-            lastSavedTitle.current = fresh.title;
+            const serverUnchanged =
+              fresh.content === lastSavedContent.current &&
+              fresh.title === lastSavedTitle.current;
 
-            const retryUpdated = await savePage(
-              page.id,
-              titleRef.current,
-              docJson,
-              fresh.revision,
-              collabUser.name
-            );
-            revisionRef.current = retryUpdated.revision;
-            setRevision(retryUpdated.revision);
-            lastSavedContent.current = docJson;
-            lastSavedTitle.current = retryUpdated.title;
-            onPageUpdated(retryUpdated);
-            window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: retryUpdated }));
-            setSaveState("saved");
-            await clearDraft(page.id);
-            await cachePage(retryUpdated);
-          } catch {
-            try {
-              const fresh2 = await getPage(page.id);
-              revisionRef.current = fresh2.revision;
-              setRevision(fresh2.revision);
-              lastSavedContent.current = fresh2.content;
-              lastSavedTitle.current = fresh2.title;
-              onPageUpdated(fresh2);
+            if (serverUnchanged) {
+              const retryUpdated = await savePage(
+                page.id,
+                titleRef.current,
+                docJson,
+                fresh.revision,
+                collabUser.name
+              );
+              revisionRef.current = retryUpdated.revision;
+              setRevision(retryUpdated.revision);
+              lastSavedContent.current = docJson;
+              lastSavedTitle.current = retryUpdated.title;
+              onPageUpdated(retryUpdated);
+              window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: retryUpdated }));
               setSaveState("saved");
-              await cachePage(fresh2);
-            } catch {
-              setSaveState("error");
+              await clearDraft(page.id);
+              await cachePage(retryUpdated);
+              return;
             }
+
+            const draft = await saveConflictDraft({
+              pageId: page.id,
+              title: titleRef.current,
+              contentJson: docJson,
+              revision: revisionRef.current,
+              savedAt: Date.now(),
+              serverRevision: fresh.revision,
+              conflictReason: "autosave",
+            });
+            setPendingDraft(draft);
+            setSaveState("conflict");
+          } catch (conflictErr) {
+            setSaveState("error");
+            console.error(conflictErr);
           }
         } else {
           setSaveState("error");
@@ -291,7 +304,9 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
     void (async () => {
       const draft = await loadDraft(page.id);
       if (cancelled || !draft) return;
-      if (draft.revision === page.revision && draft.contentJson !== page.content) {
+      const isConflictDraft = draft.kind === "conflict";
+      const matchesCurrentRevision = draft.revision === page.revision;
+      if ((isConflictDraft || matchesCurrentRevision) && draft.contentJson !== page.content) {
         setPendingDraft(draft);
       }
     })();
@@ -299,6 +314,18 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
       cancelled = true;
     };
   }, [page.id, page.revision, page.content]);
+
+  useEffect(() => {
+    const onConflict = (event: Event) => {
+      const detail = (event as CustomEvent<{ pageId?: string; draft?: PageDraft }>).detail;
+      if (!detail || detail.pageId !== page.id || !detail.draft) return;
+      setPendingDraft(detail.draft);
+      setSaveState("conflict");
+    };
+
+    window.addEventListener("wikilive-sync-conflict", onConflict);
+    return () => window.removeEventListener("wikilive-sync-conflict", onConflict);
+  }, [page.id]);
 
   const editor = useEditor(
     {
@@ -564,6 +591,8 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
       ? "var(--color-success)"
       : saveState === "saving"
         ? "var(--color-warning)"
+        : saveState === "conflict"
+          ? "var(--color-warning)"
         : saveState === "error"
           ? "var(--color-error)"
           : "var(--color-text-tertiary)";
@@ -573,6 +602,8 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
       ? "Сохранено"
       : saveState === "saving"
         ? "Сохранение…"
+        : saveState === "conflict"
+          ? "Требуется разбор конфликта"
         : saveState === "dirty"
           ? "Несохранённые изменения"
           : "Ошибка сохранения";
@@ -606,9 +637,13 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
       {pendingDraft && (
         <div className="wl-banner wl-banner-info" style={{ marginBottom: 12, flexWrap: "wrap" }}>
           <span>💾</span>
-          <span style={{ flex: 1 }}>Найден локальный черновик.</span>
+          <span style={{ flex: 1 }}>
+            {pendingDraft.kind === "conflict"
+              ? `Локальные правки сохранены после конфликта${pendingDraft.serverRevision ? ` (сервер уже на rev ${pendingDraft.serverRevision})` : ""}.`
+              : "Найден локальный черновик."}
+          </span>
           <button type="button" className="wl-btn wl-btn-primary" onClick={restoreDraft} style={{ height: 28, fontSize: 12, padding: "0 12px" }}>
-            Восстановить
+            {pendingDraft.kind === "conflict" ? "Открыть мои правки" : "Восстановить"}
           </button>
           <button type="button" className="wl-btn wl-btn-ghost" onClick={dismissDraft}>
             Отклонить

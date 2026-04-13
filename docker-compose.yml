@@ -15,10 +15,20 @@ services:
 
   collab:
     build: ./collab
+    environment:
+      COLLAB_STORE_DIR: /data/collab
     ports:
       - "1234:1234"
     expose:
       - "1234"
+    volumes:
+      - wikilive_collab:/data/collab
+    healthcheck:
+      test: ["CMD", "wget", "--spider", "-q", "http://localhost:1234/health"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
 
   backend:
     build: ./backend
@@ -55,3 +65,4 @@ services:
 
 volumes:
   wikilive_pg:
+  wikilive_collab:

@@ -24,7 +24,7 @@
 **Реализация:**
 - Debounce 1.5 сек (`scheduleSave` в `PageEditor.tsx`)
 - `PUT /api/pages/{id}` с `expectedRevision` (optimistic locking)
-- Индикатор: `dirty` (серый) → `saving` (жёлтый) → `saved` (зелёный) → `error` (красный)
+- Индикатор: `dirty` (серый) → `saving` (жёлтый) → `saved` (зелёный) → `conflict` (жёлтый) → `error` (красный)
 - Title вкладки: `● Несохранённо · WikiLive`
 
 ### M3: Локальный кэш (IndexedDB) — Offline-First
@@ -36,7 +36,8 @@
 - **Cache-first загрузка страниц:** при открытии страницы мгновенно показывается кэшированная версия из IndexedDB, затем в фоне подтягивается свежая с сервера
 - **Cache-first список страниц:** список страниц кэшируется в IndexedDB и отображается мгновенно при навигации
 - **Offline sync queue:** когда нет сети, правки накапливаются в очереди (`wikilive:sync-queue`); при восстановлении связи хук `useOfflineSync` автоматически отправляет их на сервер
-- Баннер «Восстановить / Отклонить» для локальных черновиков
+- **Conflict draft recovery:** если при reconnect возникает `409 Conflict`, локальные правки сохраняются как recoverable draft, а редактор показывает явный restore path
+- Баннер «Восстановить / Отклонить» для локальных и conflict-черновиков
 - После успешного сохранения на сервер: очистка черновика и обновление кэша
 
 **Ключевые модули:**
@@ -47,7 +48,9 @@
 
 **Реализация:**
 - `PUT` с `expectedRevision` — если revision на сервере больше, возвращается `409 Conflict`
-- Обработка конфликта: автоподтягивание свежей версии, alert пользователю
+- Обработка конфликта:
+  - если серверная версия не изменилась относительно последней локально сохранённой, клиент делает безопасный retry c новой revision;
+  - если сервер реально ушёл вперёд, локальные правки сохраняются в IndexedDB как conflict draft без потери текста;
 - `revision` инкрементируется атомарно в базе
 - При offline: правки ставятся в очередь и автоматически отправляются при reconnect
 - Успешное сохранение кэширует страницу в IndexedDB для последующей cache-first загрузки
@@ -92,6 +95,7 @@
 **Реализация:**
 - Y.js — CRDT-библиотека для conflict-free операций
 - Hocuspocus — WebSocket-сервер, комната `wikilive-page-{pageId}`
+- `onStoreDocument` / `onLoadDocument` — файловая persistence Y.js-состояния, чтобы live-doc переживал restart `collab`
 - `@tiptap/extension-collaboration` — привязка Y.doc к TipTap
 - `@tiptap/extension-collaboration-cursor` — цветные курсоры с именами
 - Awareness: аватарки онлайн-пользователей в status bar
@@ -158,6 +162,12 @@ React (EmbeddedTableView)
 
 6 endpoints, автоматическое обнаружение таблиц пространства через `GET /spaces/{spaceId}/nodes`.
 
+Поведение деградации:
+- `MOCK_TABLES=true` или пустой токен → демо-режим;
+- `MOCK_TABLES=false` и задан `MWS_SPACE_ID` → live discovery;
+- при падении live discovery используется только явно настроенный `MWS_TABLE_CATALOG`;
+- если live discovery упал и fallback не задан, backend возвращает ошибку вместо silent demo substitution.
+
 ---
 
 ## Критерий 3: UX и Design Kit (0–25 баллов)
@@ -180,6 +190,10 @@ React (EmbeddedTableView)
 ### X2: Комментарии
 
 CRUD API с привязкой к text range (from/to). Sidebar-панель: список, добавление, resolve/unresolve. Быстрый коммент из bubble menu при выделении текста.
+
+Boundary semantics:
+- update/delete/resolve валидируют `commentId` только в связке с `pageId`;
+- комментарий другой страницы нельзя случайно изменить через чужой route.
 
 ### X3: Граф знаний
 
