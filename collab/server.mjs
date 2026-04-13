@@ -1,15 +1,38 @@
 import { Hocuspocus } from "@hocuspocus/server";
-import { mkdir, readFile, rename, writeFile } from "node:fs/promises";
-import { dirname, join } from "node:path";
 import * as Y from "yjs";
 
 const port = Number(process.env.PORT || 1234);
-const storeDir = process.env.COLLAB_STORE_DIR || "/data/collab";
+const backendUrl = process.env.BACKEND_URL || "http://backend:8080";
 
-await mkdir(storeDir, { recursive: true });
+async function loadState(documentName) {
+  try {
+    const res = await fetch(`${backendUrl}/api/collab/${encodeURIComponent(documentName)}`);
+    if (res.status === 204 || res.status === 404) return null;
+    if (!res.ok) {
+      console.error(`[collab] load ${documentName}: HTTP ${res.status}`);
+      return null;
+    }
+    const buf = await res.arrayBuffer();
+    return buf.byteLength > 0 ? new Uint8Array(buf) : null;
+  } catch (err) {
+    console.error(`[collab] load ${documentName} failed:`, err.message);
+    return null;
+  }
+}
 
-function documentPath(documentName) {
-  return join(storeDir, `${encodeURIComponent(documentName)}.bin`);
+async function saveState(documentName, update) {
+  try {
+    const res = await fetch(`${backendUrl}/api/collab/${encodeURIComponent(documentName)}`, {
+      method: "PUT",
+      headers: { "Content-Type": "application/octet-stream" },
+      body: update,
+    });
+    if (!res.ok) {
+      console.error(`[collab] save ${documentName}: HTTP ${res.status}`);
+    }
+  } catch (err) {
+    console.error(`[collab] save ${documentName} failed:`, err.message);
+  }
 }
 
 const server = new Hocuspocus({
@@ -18,23 +41,15 @@ const server = new Hocuspocus({
   quiet: true,
   async onLoadDocument({ documentName }) {
     const ydoc = new Y.Doc();
-    try {
-      const update = await readFile(documentPath(documentName));
-      Y.applyUpdate(ydoc, new Uint8Array(update));
-    } catch (error) {
-      if (error && typeof error === "object" && "code" in error && error.code !== "ENOENT") {
-        console.error(`[collab] failed to load ${documentName}:`, error);
-      }
+    const state = await loadState(documentName);
+    if (state) {
+      Y.applyUpdate(ydoc, state);
     }
     return ydoc;
   },
   async onStoreDocument({ documentName, document }) {
-    const target = documentPath(documentName);
-    const tmp = `${target}.tmp`;
-    const update = Buffer.from(Y.encodeStateAsUpdate(document));
-    await mkdir(dirname(target), { recursive: true });
-    await writeFile(tmp, update);
-    await rename(tmp, target);
+    const update = Y.encodeStateAsUpdate(document);
+    await saveState(documentName, Buffer.from(update));
   },
   async onRequest({ request, response }) {
     if (request.url === "/health") {
@@ -47,4 +62,4 @@ const server = new Hocuspocus({
 
 await server.listen();
 
-console.log(`[collab] Hocuspocus listening on ${port}, store=${storeDir}`);
+console.log(`[collab] Hocuspocus listening on ${port}, backend=${backendUrl}`);

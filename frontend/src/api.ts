@@ -276,12 +276,14 @@ export async function aiStream(
   text: string,
   onChunk: (chunk: string) => void,
   onDone: () => void,
-  lang?: string
+  lang?: string,
+  context?: string,
+  followUp?: string
 ): Promise<void> {
   const r = await fetch(`${base}/api/ai/stream`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ text, action, lang }),
+    body: JSON.stringify({ text, action, lang, context, followUp }),
   });
   if (!r.ok) {
     const full = await r.text();

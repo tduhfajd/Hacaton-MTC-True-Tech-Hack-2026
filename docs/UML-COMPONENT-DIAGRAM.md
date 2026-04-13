@@ -39,6 +39,7 @@ flowchart LR
         TablesController["TablesController"]
         AiController["AiController"]
         SearchController["SearchController"]
+        CollabController["CollabController\nGET/PUT/DELETE /api/collab"]
 
         PageService["PageService"]
         LinkIndex["LinkIndexService"]
@@ -46,13 +47,12 @@ flowchart LR
         AiService["AiService"]
     end
 
-    subgraph Data["Durable State"]
-        Postgres[("PostgreSQL\nwiki_pages\npage_versions\ncomments\npage_links")]
+    subgraph Data["Durable State — единый источник правды"]
+        Postgres[("PostgreSQL\nwiki_pages\npage_versions\ncomments\npage_links\ncollab_states")]
     end
 
     subgraph Realtime["Live Collaboration"]
-        CollabServer["Hocuspocus Server"]
-        CollabStore[("Disk-backed Y.js store")]
+        CollabServer["Hocuspocus Server\n(stateless — без disk storage)"]
     end
 
     subgraph External["External APIs"]
@@ -96,7 +96,8 @@ flowchart LR
     TablesProxy --> MWSTables
     AiService --> MWSGPT
 
-    CollabServer --> CollabStore
+    CollabServer -. "REST: GET/PUT/DELETE\n/api/collab/{docName}" .-> CollabController
+    CollabController --> Postgres
     Offline --> ApiClient
 
     EmbeddedTable -. "GET /api/tables\nGET /records\nPUT /rows/{recordId}" .-> TablesController
@@ -146,17 +147,18 @@ package "Spring Boot Backend" {
   component "AiController" as AiController
   component "SearchController" as SearchController
 
+  component "CollabController\nGET/PUT/DELETE /api/collab" as CollabController
+
   component "PageService" as PageService
   component "LinkIndexService" as LinkIndex
   component "TablesProxyService" as TablesProxy
   component "AiService" as AiService
 }
 
-database "PostgreSQL\nwiki_pages\npage_versions\ncomments\npage_links" as Postgres
+database "PostgreSQL\nwiki_pages\npage_versions\ncomments\npage_links\ncollab_states" as Postgres
 
 package "Live Collaboration" {
-  component "Hocuspocus Server" as CollabServer
-  database "Disk-backed Y.js store" as CollabStore
+  component "Hocuspocus Server\n(stateless)" as CollabServer
 }
 
 package "External APIs" {
@@ -200,7 +202,8 @@ LinkIndex --> Postgres
 TablesProxy --> MWSTables
 AiService --> MWSGPT
 
-CollabServer --> CollabStore
+CollabServer ..> CollabController : REST: GET/PUT/DELETE\n/api/collab/{docName}
+CollabController --> Postgres
 Offline --> ApiClient
 
 EmbeddedTable ..> TablesController : GET /api/tables\nGET /records\nPUT /rows/{recordId}
@@ -212,8 +215,17 @@ Versions ..> PageController : GET /versions\nPOST /restore
 
 ## Что показывает диаграмма
 
-- `PostgreSQL` хранит durable wiki-state: страницы, версии, комментарии и индекс ссылок.
-- `Hocuspocus + Y.js` отвечает только за live collaborative state и хранит CRDT snapshot отдельно от Postgres.
+- **PostgreSQL — единый источник правды (SSOT):** хранит и durable wiki-state (страницы, версии, комментарии, индекс ссылок), и Y.js CRDT-состояние (`collab_states`). Нет «двойного хранилища».
+- **Hocuspocus — stateless:** не хранит данные на диске. Загружает CRDT-snapshot из PostgreSQL через `CollabController` при открытии документа, сохраняет обратно при изменениях. Контейнер можно перезапустить без потери данных.
+- **CollabController** — REST API (`GET/PUT/DELETE /api/collab/{documentName}`) для управления CRDT-состоянием. Используется collab-сервером, а также `PageService` для инвалидации при `restoreVersion` и `delete`.
 - `TablesProxyService` изолирует frontend от прямой работы с MWS Tables API и выступает BFF-слоем.
 - `Frontend Nginx` проксирует и обычные REST-вызовы, и WebSocket collab по same-origin схеме.
 - `EmbeddedTableView` и `AiPanel` показывают две ключевые интеграции с MWS: structured table data и AI поверх wiki/table context.
+
+## Ключевые архитектурные преимущества
+
+1. **Unified persistence:** Y.js CRDT и wiki-контент живут в одной БД — атомарные операции (удаление страницы гарантированно удаляет и CRDT-state).
+2. **Stateless collab:** Hocuspocus не привязан к конкретному хосту/volume — горизонтально масштабируем при необходимости.
+3. **BFF-изоляция:** API-токены MWS (Tables + GPT) не покидают backend — frontend не знает credentials.
+4. **Graceful degradation:** без MWS GPT ключа AI-функции автоматически отключаются, остальной редактор работает полноценно.
+5. **Offline-first:** IndexedDB cache-first + sync queue + conflict draft recovery — пользователь не теряет данные при обрыве сети.

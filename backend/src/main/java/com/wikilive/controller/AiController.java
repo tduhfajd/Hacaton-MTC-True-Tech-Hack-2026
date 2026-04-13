@@ -73,17 +73,29 @@ public class AiController {
         SseEmitter emitter = new SseEmitter(120_000L);
         String action = req.action() != null ? req.action() : "complete";
         String systemPrompt = ai.getSystemPrompt(action);
-        String userMessage = req.text();
+
+        boolean hasFollowUp = req.followUp() != null && !req.followUp().isBlank()
+                && req.context() != null && !req.context().isBlank();
 
         Thread.ofVirtual().start(() -> {
             try {
-                ai.chatStream(systemPrompt, userMessage, chunk -> {
-                    try {
-                        emitter.send(SseEmitter.event().data(Map.of("text", chunk)));
-                    } catch (java.io.IOException e) {
-                        throw new RuntimeException("Client disconnected", e);
-                    }
-                });
+                if (hasFollowUp) {
+                    ai.chatStreamMultiTurn(systemPrompt, req.text(), req.context(), req.followUp(), chunk -> {
+                        try {
+                            emitter.send(SseEmitter.event().data(Map.of("text", chunk)));
+                        } catch (java.io.IOException e) {
+                            throw new RuntimeException("Client disconnected", e);
+                        }
+                    });
+                } else {
+                    ai.chatStream(systemPrompt, req.text(), chunk -> {
+                        try {
+                            emitter.send(SseEmitter.event().data(Map.of("text", chunk)));
+                        } catch (java.io.IOException e) {
+                            throw new RuntimeException("Client disconnected", e);
+                        }
+                    });
+                }
                 emitter.send(SseEmitter.event().name("done").data("[DONE]"));
                 emitter.complete();
             } catch (Exception e) {

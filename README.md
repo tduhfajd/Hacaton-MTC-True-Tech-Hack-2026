@@ -229,18 +229,18 @@ WikiLive решает проблему разрозненных корпорат
 │                       Docker Compose                         │
 │                                                              │
 │  ┌──────────────┐   ┌───────────────┐   ┌────────────────┐  │
-│  │  React SPA   │   │  Spring Boot  │   │  Hocuspocus    │  │
+│  │  React SPA   │   │  Spring Boot  │◀──│  Hocuspocus    │  │
 │  │  TipTap 2    │──▶│  REST API     │   │  Y.js CRDT     │  │
 │  │  Nginx :3000 │   │  BFF proxy    │   │  WebSocket     │  │
 │  └──────┬───────┘   │  :8080        │   │  :1234         │  │
 │         │           └───────┬───────┘   └────────────────┘  │
-│         │ WebSocket         │                                │
-│         └───────────────┐   │                                │
-│                         │   ▼                                │
+│         │ WebSocket         │    ▲ Y.js state via REST       │
+│         └───────────────┐   │    │                           │
+│                         │   ▼    │                           │
 │                      ┌──┴──────────┐                         │
-│                      │ PostgreSQL  │                         │
-│                      │ :5432       │                         │
-│                      └─────────────┘                         │
+│                      │ PostgreSQL  │ ← единый источник       │
+│                      │ :5432       │   правды (pages +       │
+│                      └─────────────┘   collab_states)        │
 └──────────────────────────────────────────────────────────────┘
                               │
                               ▼ BFF Proxy (Bearer token на сервере)
@@ -258,8 +258,8 @@ WikiLive решает проблему разрозненных корпорат
 |--------|------|------------|------------|
 | `frontend` | 3000 | React 18, TypeScript, Vite, TipTap 2, Y.js | SPA + Nginx reverse proxy |
 | `backend` | 8080 | Spring Boot 3.3, Java 21, JPA, PostgreSQL | REST API, BFF к MWS Tables/GPT |
-| `collab` | 1234 | Node.js 20, Hocuspocus | WebSocket CRDT-сервер с файловой persistence |
-| `db` | 5432 | PostgreSQL 16 | Хранение страниц, версий, ссылок, комментариев |
+| `collab` | 1234 | Node.js 20, Hocuspocus | WebSocket CRDT-сервер, persistence через REST → PostgreSQL |
+| `db` | 5432 | PostgreSQL 16 | Единый источник правды: страницы, версии, ссылки, комментарии, Y.js CRDT-состояние |
 
 Подробнее: [docs/architecture.md](./docs/architecture.md)
 
@@ -278,7 +278,7 @@ WikiLive решает проблему разрозненных корпорат
 | M5 | Обратные ссылки (backlinks) | `LinkIndexService` + панель в sidebar |
 | M6 | Slash-menu | `/` → 20+ команд с фильтрацией: заголовки, списки, callout, код, таблица, AI |
 | M7 | Горячие клавиши | `Cmd+S/K/Shift+P/B/I/U/E`, `Cmd+Shift+H`, `Cmd+?`, `Tab` |
-| M8 | Совместное редактирование | Y.js + Hocuspocus CRDT, цветные курсоры, awareness, persistence после рестарта collab-контейнера |
+| M8 | Совместное редактирование | Y.js + Hocuspocus CRDT, цветные курсоры, awareness, CRDT persistence в PostgreSQL (переживает рестарт любого контейнера) |
 
 ### Критерий 2: Интеграция MWS Tables (I1–I8)
 
@@ -329,7 +329,7 @@ WikiLive решает проблему разрозненных корпорат
 | X1 | Версионирование | Авто-snapshot при каждом PUT, restore, **visual word-diff** |
 | X2 | Комментарии | CRUD API, sidebar panel, resolve/unresolve, быстрый коммент из bubble menu |
 | X3 | Граф знаний | `react-force-graph-2d`, hover preview, click navigate |
-| X4 | AI-ассистент | 7 операций через MWS GPT (+ **Humanizer**), **SSE streaming**, slash + bubble интеграция |
+| X4 | AI-ассистент | 7 операций через MWS GPT (+ **Humanizer**), **SSE streaming**, multi-turn уточнение, slash + bubble интеграция |
 | X5 | Поиск | Fulltext API, Cmd+Shift+P палитра (страницы, таблицы, команды) |
 | X6 | Шаблоны | 4 шаблона: Meeting Notes, How-To, Project Brief, Table Report |
 | X7 | Table of Contents | Автогенерация из заголовков |
@@ -369,7 +369,12 @@ WikiLive решает проблему разрозненных корпорат
 | **Объяснить** (`explain`) | Сложный технический абзац → AI объясняет простым языком | Slash-menu, Bubble menu |
 | **Humanizer** (`humanize`) | AI-сгенерированный текст → убирает AI-паттерны, делает текст естественным | Slash-menu, Bubble menu |
 
-Все ответы показываются через **SSE streaming** (посимвольно с курсором ▌) в AiPanel. Пользователь может **вставить результат** в документ или **отменить**.
+Все ответы показываются через **SSE streaming** (посимвольно с курсором ▌) в AiPanel. После генерации пользователь может:
+- **Уточнить результат** — ввести инструкцию (например, «сделай короче», «добавь примеры») и перегенерировать с учётом контекста (multi-turn диалог с AI)
+- **Вставить результат** в документ
+- **Отменить** и вернуться к редактированию
+
+AI работает как **инструмент обработки текста**, а не чат-бот: выдаёт только готовый результат без вступлений, приглашений к диалогу и шаблонных заключений.
 
 Smoke-прогон перед демо: [docs/SMOKE-CHECKLIST.md](./docs/SMOKE-CHECKLIST.md)
 
@@ -427,6 +432,11 @@ POST   /api/ai/explain                     — объяснить фрагмен
 POST   /api/ai/humanize                    — убрать AI-шаблонность
 POST   /api/ai/stream                      — SSE streaming для AI-операций
 
+# Collab (Y.js state — используется Hocuspocus)
+GET    /api/collab/{docName}               — загрузить CRDT-состояние (binary)
+PUT    /api/collab/{docName}               — сохранить CRDT-состояние (binary)
+DELETE /api/collab/{docName}               — удалить (при delete/restore страницы)
+
 # Поиск
 GET    /api/search?q=...                   — полнотекстовый поиск
 
@@ -444,9 +454,9 @@ GET    http://localhost:1234/health        — collab healthcheck напряму
 wikilive/
 ├── backend/                    # Spring Boot 3.3, Java 21
 │   ├── src/main/java/com/wikilive/
-│   │   ├── controller/         # REST-контроллеры (Page, Tables, AI, Search, Comments)
+│   │   ├── controller/         # REST-контроллеры (Page, Tables, AI, Search, Comments, Collab)
 │   │   ├── service/            # Бизнес-логика (PageService, TablesProxyService, AiService)
-│   │   ├── model/              # JPA-сущности (WikiPage, PageLink, PageVersion, Comment)
+│   │   ├── model/              # JPA-сущности (WikiPage, PageLink, PageVersion, Comment, CollabState)
 │   │   ├── repo/               # Spring Data репозитории
 │   │   └── dto/                # Request/Response DTO
 │   ├── Dockerfile              # Multi-stage: Maven build → JRE 21 Alpine
@@ -461,6 +471,7 @@ wikilive/
 │   │   ├── pages/              # PageList, PageEditorView
 │   │   ├── hooks/              # useWikiCollab, useOfflineSync
 │   │   ├── lib/                # draftStore, exportMarkdown, textDiff, collabIdentity, collabUrl
+│   │   ├── test/               # Vitest setup + 4 test-файла (29 тестов)
 │   │   └── api.ts              # API client
 │   ├── nginx.conf              # SPA + /api proxy + /actuator proxy + /collab proxy
 │   └── Dockerfile              # Multi-stage: npm build → Nginx Alpine
@@ -499,13 +510,32 @@ wikilive/
 | # | Решение | Обоснование |
 |---|---------|-------------|
 | ADR-001 | TipTap 2 (ProseMirror) | Зрелая extensibility, нативная привязка к Y.js, NodeViews для custom-блоков, MIT-лицензия |
-| ADR-002 | Y.js + Hocuspocus (CRDT) | Conflict-free real-time co-editing, курсоры, awareness и disk-backed collab persistence |
+| ADR-002 | Y.js + Hocuspocus (CRDT) | Conflict-free real-time co-editing, курсоры, awareness. CRDT-состояние хранится в PostgreSQL (через REST API), а не на диске — **единый источник правды** для всех данных |
 | ADR-003 | Spring Boot 3 (Java 21) | Рекомендованный стек задания, JPA для persistence, удобный BFF proxy |
 | ADR-004 | BFF-прокси к MWS Tables | Токены не утекают в браузер, мок-режим для разработки, live discovery и explicit fallback без silent demo substitution |
 | ADR-005 | IndexedDB для черновиков | Offline-first: правки не теряются при обрыве сети, conflict drafts восстанавливаются без silent discard |
 | ADR-006 | CSS-переменные (Design Kit) | Единый источник истины из Figma, без Tailwind — меньше зависимостей |
 | ADR-007 | SSE для AI streaming | Ответ AI появляется посимвольно, а не после 10-секундного ожидания |
 | ADR-008 | Без аутентификации (локальный режим) | Проект запускается локально — один инстанс на пользователя. При серверном деплое — верификация через персональный MWS API-токен ([план](./docs/architecture.md#аутентификация-и-идентификация-пользователей)) |
+| ADR-009 | PostgreSQL как единый SSOT | Y.js CRDT-состояние хранится в БД (`collab_states`), а не в файлах на диске. Collab-сервер загружает/сохраняет через REST API бэкенда. Устраняет архитектурный шов «двойного хранилища» и гарантирует консистентность при `restoreVersion` |
+| ADR-010 | AI = инструмент, не чат-бот | Системные промпты запрещают диалоговое поведение. Пользователь уточняет результат через multi-turn follow-up в AiPanel, а не через «разговор с AI» |
+
+---
+
+## Тестирование
+
+| Уровень | Инструмент | Тестов | Что покрыто |
+|---------|-----------|--------|-------------|
+| Backend unit | JUnit 5 + Mockito | 3 | PageService (CRUD, restore, optimistic lock) |
+| Frontend unit | Vitest + Testing Library | 29 | textDiff, exportMarkdown, collabUrl, API client (fetch mock, 409 conflict, SSE fallback) |
+
+```bash
+# Запустить фронтенд-тесты
+cd frontend && npm test
+
+# Запустить бэкенд-тесты (внутри Docker)
+docker compose exec backend ./mvnw test
+```
 
 ---
 

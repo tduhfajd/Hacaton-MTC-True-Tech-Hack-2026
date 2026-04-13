@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useCallback } from "react";
 import { aiStream, type AiAction } from "../../api";
 
 type Props = {
@@ -12,33 +12,61 @@ export function AiPanel({ text, action, onInsert, onClose }: Props) {
   const [result, setResult] = useState("");
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [followUp, setFollowUp] = useState("");
+  const [isRefining, setIsRefining] = useState(false);
   const resultRef = useRef("");
   const aborted = useRef(false);
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const runStream = useCallback(
+    (context?: string, followUpText?: string) => {
+      aborted.current = false;
+      resultRef.current = "";
+      setResult("");
+      setDone(false);
+      setError(null);
+      setIsRefining(!!followUpText);
+
+      aiStream(
+        action,
+        text,
+        (chunk) => {
+          if (aborted.current) return;
+          resultRef.current += chunk;
+          setResult(resultRef.current);
+        },
+        () => {
+          if (!aborted.current) {
+            setDone(true);
+            setIsRefining(false);
+          }
+        },
+        undefined,
+        context,
+        followUpText,
+      ).catch((e) => {
+        if (!aborted.current) {
+          setError(String(e.message));
+          setIsRefining(false);
+        }
+      });
+    },
+    [action, text],
+  );
 
   useEffect(() => {
-    aborted.current = false;
-    resultRef.current = "";
-    setResult("");
-    setDone(false);
-    setError(null);
+    runStream();
+    return () => {
+      aborted.current = true;
+    };
+  }, [runStream]);
 
-    aiStream(
-      action,
-      text,
-      (chunk) => {
-        if (aborted.current) return;
-        resultRef.current += chunk;
-        setResult(resultRef.current);
-      },
-      () => {
-        if (!aborted.current) setDone(true);
-      },
-    ).catch((e) => {
-      if (!aborted.current) setError(String(e.message));
-    });
-
-    return () => { aborted.current = true; };
-  }, [action, text]);
+  const handleFollowUp = () => {
+    if (!followUp.trim() || !done) return;
+    const prevResult = resultRef.current;
+    setFollowUp("");
+    runStream(prevResult, followUp.trim());
+  };
 
   return (
     <div
@@ -63,7 +91,8 @@ export function AiPanel({ text, action, onInsert, onClose }: Props) {
         }}
       >
         <span style={{ fontSize: 12, fontWeight: 600, color: "var(--color-accent)" }}>
-          ✨ AI — {actionLabel(action)} {!done && !error && <span style={{ animation: "pulse 1s infinite" }}>●</span>}
+          ✨ AI — {actionLabel(action)}{" "}
+          {!done && !error && <span style={{ animation: "pulse 1s infinite" }}>●</span>}
         </span>
         <button
           type="button"
@@ -102,32 +131,78 @@ export function AiPanel({ text, action, onInsert, onClose }: Props) {
               {result}
               {!done && <span style={{ opacity: 0.4 }}>▌</span>}
             </div>
+
             {done && (
-              <div
-                style={{
-                  display: "flex",
-                  gap: 8,
-                  marginTop: 10,
-                  justifyContent: "flex-end",
-                }}
-              >
-                <button
-                  type="button"
-                  className="wl-btn wl-btn-ghost"
-                  onClick={onClose}
-                  style={{ fontSize: 12 }}
+              <>
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 6,
+                    marginTop: 10,
+                    alignItems: "center",
+                  }}
                 >
-                  Отменить
-                </button>
-                <button
-                  type="button"
-                  className="wl-btn wl-btn-primary"
-                  onClick={() => { onInsert(result); onClose(); }}
-                  style={{ fontSize: 12 }}
+                  <input
+                    ref={inputRef}
+                    type="text"
+                    value={followUp}
+                    onChange={(e) => setFollowUp(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter") handleFollowUp();
+                    }}
+                    placeholder="Уточнить: «сделай короче», «добавь примеры»…"
+                    disabled={isRefining}
+                    style={{
+                      flex: 1,
+                      fontSize: 13,
+                      padding: "6px 10px",
+                      border: "1px solid var(--color-border)",
+                      borderRadius: "var(--radius-md)",
+                      background: "var(--color-bg-secondary, #f9f9f9)",
+                      outline: "none",
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="wl-btn wl-btn-ghost"
+                    onClick={handleFollowUp}
+                    disabled={!followUp.trim() || isRefining}
+                    style={{ fontSize: 12, padding: "5px 10px", whiteSpace: "nowrap" }}
+                    title="Перегенерировать с учётом уточнения"
+                  >
+                    🔄
+                  </button>
+                </div>
+
+                <div
+                  style={{
+                    display: "flex",
+                    gap: 8,
+                    marginTop: 8,
+                    justifyContent: "flex-end",
+                  }}
                 >
-                  Вставить
-                </button>
-              </div>
+                  <button
+                    type="button"
+                    className="wl-btn wl-btn-ghost"
+                    onClick={onClose}
+                    style={{ fontSize: 12 }}
+                  >
+                    Отменить
+                  </button>
+                  <button
+                    type="button"
+                    className="wl-btn wl-btn-primary"
+                    onClick={() => {
+                      onInsert(result);
+                      onClose();
+                    }}
+                    style={{ fontSize: 12 }}
+                  >
+                    Вставить
+                  </button>
+                </div>
+              </>
             )}
           </>
         )}
@@ -138,12 +213,19 @@ export function AiPanel({ text, action, onInsert, onClose }: Props) {
 
 function actionLabel(a: AiAction): string {
   switch (a) {
-    case "complete": return "Продолжить";
-    case "summarize": return "Саммари";
-    case "rewrite": return "Переписать";
-    case "translate": return "Перевод";
-    case "from-table": return "Отчёт по таблице";
-    case "explain": return "Объяснение";
-    case "humanize": return "Humanizer";
+    case "complete":
+      return "Продолжить";
+    case "summarize":
+      return "Саммари";
+    case "rewrite":
+      return "Переписать";
+    case "translate":
+      return "Перевод";
+    case "from-table":
+      return "Отчёт по таблице";
+    case "explain":
+      return "Объяснение";
+    case "humanize":
+      return "Humanizer";
   }
 }
