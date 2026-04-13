@@ -10,13 +10,30 @@ export type AiSlashAction = "complete" | "summarize" | "rewrite" | "translate" |
 export type SlashCommandOptions = {
   onInsertTable: () => void;
   onInsertPageLink: () => void;
+  onInsertImage: () => void;
   onAiAction: (action: AiSlashAction) => void;
 };
+
+function insertCodeBlockWithParagraph(ed: any) {
+  const { from, to, empty } = ed.state.selection;
+  const text = empty ? "" : ed.state.doc.textBetween(from, to, "\n");
+  ed.chain()
+    .focus()
+    .insertContentAt({ from, to }, [
+      {
+        type: "codeBlock",
+        content: text ? [{ type: "text", text }] : [],
+      },
+      { type: "paragraph" },
+    ])
+    .run();
+}
 
 function buildSlashItems(
   query: string,
   onInsertTable: () => void,
   onInsertPageLink: () => void,
+  onInsertImage: () => void,
   onAiAction: (action: AiSlashAction) => void
 ): SlashMenuItem[] {
   const q = query.toLowerCase();
@@ -64,7 +81,7 @@ function buildSlashItems(
     {
       title: "Блок кода",
       description: "Многострочный код",
-      run: (ed) => void ed.chain().focus().toggleCodeBlock().run(),
+      run: (ed) => void insertCodeBlockWithParagraph(ed),
     },
     {
       title: "Инлайн-код",
@@ -95,6 +112,11 @@ function buildSlashItems(
       title: "Таблица MWS",
       description: "Вставить блок с данными из MWS Tables",
       run: () => onInsertTable(),
+    },
+    {
+      title: "Изображение",
+      description: "Вставить изображение в статью",
+      run: () => onInsertImage(),
     },
     {
       title: "Ссылка на страницу",
@@ -151,6 +173,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
     return {
       onInsertTable: () => {},
       onInsertPageLink: () => {},
+      onInsertImage: () => {},
       onAiAction: () => {},
     };
   },
@@ -158,6 +181,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
   addProseMirrorPlugins() {
     const onInsertTable = this.options.onInsertTable;
     const onInsertPageLink = this.options.onInsertPageLink;
+    const onInsertImage = this.options.onInsertImage;
     const onAiAction = this.options.onAiAction;
 
     return [
@@ -170,7 +194,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
           editor.chain().focus().deleteRange(range).run();
           props.run(editor);
         },
-        items: ({ query }) => buildSlashItems(query, onInsertTable, onInsertPageLink, onAiAction),
+        items: ({ query }) => buildSlashItems(query, onInsertTable, onInsertPageLink, onInsertImage, onAiAction),
         render: () => {
           let component: ReactRenderer | null = null;
           let popup: Instance | null = null;

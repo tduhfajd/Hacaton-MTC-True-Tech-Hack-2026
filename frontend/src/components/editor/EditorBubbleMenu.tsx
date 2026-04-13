@@ -24,6 +24,14 @@ const btnStyle = (active: boolean): React.CSSProperties => ({
   transition: "background var(--transition-fast), color var(--transition-fast)",
 });
 
+function isMacPlatform() {
+  return typeof navigator !== "undefined" && /Mac|iPhone|iPod|iPad/i.test(navigator.platform);
+}
+
+function formatShortcut(mac: string, win: string) {
+  return isMacPlatform() ? mac : win;
+}
+
 export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
   const [linkInput, setLinkInput] = useState<string | null>(null);
   const [linkLabel, setLinkLabel] = useState("");
@@ -60,6 +68,26 @@ export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
     setLinkNewTab(false);
   }
 
+  function wrapSelectionInCodeBlock() {
+    const { from, to, empty } = editor.state.selection;
+    const text = empty ? "" : editor.state.doc.textBetween(from, to, "\n");
+    editor
+      .chain()
+      .focus()
+      .insertContentAt({ from, to }, [
+        {
+          type: "codeBlock",
+          content: text ? [{ type: "text", text }] : [],
+        },
+        { type: "paragraph" },
+      ])
+      .run();
+  }
+
+  const keepSelection = (e: React.MouseEvent<HTMLButtonElement>) => {
+    e.preventDefault();
+  };
+
   return (
     <>
     <BubbleMenu
@@ -83,28 +111,32 @@ export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
           alignItems: "center",
         }}
       >
-        <button type="button" style={btnStyle(editor.isActive("bold"))} onClick={() => editor.chain().focus().toggleBold().run()} title="Жирный (⌘B)">
+        <button type="button" onMouseDown={keepSelection} style={btnStyle(editor.isActive("bold"))} onClick={() => editor.chain().focus().toggleBold().run()} title={`Жирный (${formatShortcut("⌘B", "Ctrl+B")})`}>
           B
         </button>
-        <button type="button" style={{...btnStyle(editor.isActive("italic")), fontStyle: "italic"}} onClick={() => editor.chain().focus().toggleItalic().run()} title="Курсив (⌘I)">
+        <button type="button" onMouseDown={keepSelection} style={{...btnStyle(editor.isActive("italic")), fontStyle: "italic"}} onClick={() => editor.chain().focus().toggleItalic().run()} title={`Курсив (${formatShortcut("⌘I", "Ctrl+I")})`}>
           I
         </button>
-        <button type="button" style={{...btnStyle(editor.isActive("underline")), textDecoration: "underline"}} onClick={() => editor.chain().focus().toggleUnderline().run()} title="Подчёркнутый (⌘U)">
+        <button type="button" onMouseDown={keepSelection} style={{...btnStyle(editor.isActive("underline")), textDecoration: "underline"}} onClick={() => editor.chain().focus().toggleUnderline().run()} title={`Подчёркнутый (${formatShortcut("⌘U", "Ctrl+U")})`}>
           U
         </button>
-        <button type="button" style={{...btnStyle(editor.isActive("strike")), textDecoration: "line-through"}} onClick={() => editor.chain().focus().toggleStrike().run()} title="Зачёркнутый">
+        <button type="button" onMouseDown={keepSelection} style={{...btnStyle(editor.isActive("strike")), textDecoration: "line-through"}} onClick={() => editor.chain().focus().toggleStrike().run()} title="Зачёркнутый">
           S
         </button>
         <span style={{ width: 1, background: "var(--color-border)", margin: "4px 2px", alignSelf: "stretch" }} />
-        <button type="button" style={btnStyle(editor.isActive("highlight"))} onClick={() => editor.chain().focus().toggleHighlight().run()} title="Маркер (⌘⇧H)">
+        <button type="button" onMouseDown={keepSelection} style={btnStyle(editor.isActive("highlight"))} onClick={() => editor.chain().focus().toggleHighlight().run()} title={`Маркер (${formatShortcut("⌘⇧H", "Ctrl+Shift+H")})`}>
           H
         </button>
-        <button type="button" style={btnStyle(editor.isActive("code"))} onClick={() => editor.chain().focus().toggleCode().run()} title="Код (⌘E)">
+        <button type="button" onMouseDown={keepSelection} style={btnStyle(editor.isActive("code"))} onClick={() => editor.chain().focus().toggleCode().run()} title={`Инлайн-код (${formatShortcut("⌘E", "Ctrl+E")})`}>
           {"</>"}
+        </button>
+        <button type="button" onMouseDown={keepSelection} style={btnStyle(false)} onClick={wrapSelectionInCodeBlock} title="Блок кода">
+          {"{ }"}
         </button>
         <span style={{ width: 1, background: "var(--color-border)", margin: "4px 2px", alignSelf: "stretch" }} />
         <button
           type="button"
+          onMouseDown={keepSelection}
           style={btnStyle(editor.isActive("link"))}
           onClick={() => {
             if (editor.isActive("link")) {
@@ -122,6 +154,7 @@ export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
         {onComment && (
           <button
             type="button"
+            onMouseDown={keepSelection}
             style={{
               ...btnStyle(false),
               fontSize: 12,
@@ -139,6 +172,7 @@ export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
             <span style={{ width: 1, background: "var(--color-border)", margin: "4px 2px", alignSelf: "stretch" }} />
             <button
               type="button"
+              onMouseDown={keepSelection}
               style={{
                 ...btnStyle(false),
                 fontSize: 11,
@@ -170,9 +204,9 @@ export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
             <div style={{ fontSize: 14, fontWeight: 600, marginBottom: 14, color: "var(--color-text-primary)" }}>
               Вставить ссылку
             </div>
-            <label style={{ fontSize: 12, color: "var(--color-text-secondary)", display: "block", marginBottom: 4 }}>Label</label>
+            <label style={{ fontSize: 12, color: "var(--color-text-secondary)", display: "block", marginBottom: 4 }}>Текст ссылки</label>
             <input className="wl-input" value={linkLabel} onChange={(e) => setLinkLabel(e.target.value)} placeholder="Текст ссылки" style={{ width: "100%", marginBottom: 12 }} />
-            <label style={{ fontSize: 12, color: "var(--color-text-secondary)", display: "block", marginBottom: 4 }}>URL</label>
+            <label style={{ fontSize: 12, color: "var(--color-text-secondary)", display: "block", marginBottom: 4 }}>Адрес</label>
             <input autoFocus className="wl-input" value={linkInput} onChange={(e) => setLinkInput(e.target.value)}
               onKeyDown={(e) => { if (e.key === "Enter") applyLink(); if (e.key === "Escape") cancelLink(); }}
               placeholder="https://..." style={{ width: "100%", marginBottom: 12 }} />
@@ -181,8 +215,8 @@ export function EditorBubbleMenu({ editor, onAiRewrite, onComment }: Props) {
               Открывать в новой вкладке
             </label>
             <div style={{ display: "flex", gap: 8 }}>
-              <button type="button" className="wl-btn wl-btn-primary" onClick={applyLink} style={{ flex: 1 }}>Кнопка</button>
-              <button type="button" className="wl-btn wl-btn-secondary" onClick={cancelLink} style={{ flex: 1 }}>Кнопка</button>
+              <button type="button" className="wl-btn wl-btn-primary" onClick={applyLink} style={{ flex: 1 }}>Добавить</button>
+              <button type="button" className="wl-btn wl-btn-secondary" onClick={cancelLink} style={{ flex: 1 }}>Отмена</button>
             </div>
           </div>
         </div>

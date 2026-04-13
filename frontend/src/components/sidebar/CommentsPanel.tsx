@@ -23,6 +23,19 @@ export function CommentsPanel({ pageId }: Props) {
     return () => { cancelled = true; };
   }, [pageId]);
 
+  useEffect(() => {
+    const onCreated = (event: Event) => {
+      const detail = (event as CustomEvent<CommentData>).detail;
+      if (!detail || detail.pageId !== pageId) return;
+      setItems((prev) => {
+        if (prev?.some((x) => x.id === detail.id)) return prev;
+        return [detail, ...(prev ?? [])];
+      });
+    };
+    window.addEventListener("wikilive-comment-created", onCreated);
+    return () => window.removeEventListener("wikilive-comment-created", onCreated);
+  }, [pageId]);
+
   async function handleCreate() {
     if (!draft.trim()) return;
     setCreating(true);

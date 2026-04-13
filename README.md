@@ -95,7 +95,7 @@ WikiLive решает проблему разрозненных корпорат
 | I1 | Живая таблица | Auto-refresh on focus (15 сек), кнопка «Обновить» |
 | I2 | Сортировка | Клик по заголовку → asc/desc/off, числовая и строковая |
 | I3 | Inline-edit | Двойной клик → edit → `PUT /api/tables/{id}/rows/{rowId}` → MWS Tables API |
-| I4 | Выбор представления | Двухшаговый picker: таблица → view. Три режима: **Grid** (таблица, default), **Gallery** (карточки), **Kanban** (доска с колонками) |
+| I4 | Выбор представления и визуализации | Двухшаговый picker: таблица → MWS view. В статье доступны режимы: **Таблица**, **Карточки**, **Канбан**, **Столбцы**, **Линия**, **Кольцо** |
 | I5 | Множественные таблицы | Несколько `EmbeddedTable` нод на одной странице |
 | I6 | Фильтрация | ПКМ на заголовке → текстовый фильтр по столбцу |
 | I7 | Metadata footer | Количество строк, время обновления, view ID, имя таблицы |
@@ -123,7 +123,7 @@ WikiLive решает проблему разрозненных корпорат
 | U5 | Empty states | Пустой список, нет backlinks, welcome page |
 | U6 | Drag & drop | GlobalDragHandle для блоков |
 | U7 | Bubble menu | B, I, U, S, Highlight, Code, Link, Comment, AI Rewrite |
-| U8 | Cmd+P поиск | Палитра команд: страницы + таблицы + actions |
+| U8 | Cmd+Shift+P поиск | Палитра команд: страницы + таблицы + actions |
 | U9 | Индикация | Автосохранение, collab статус, peer аватарки |
 | U10 | Responsive | Сворачиваемый sidebar |
 | U11 | Анимации | fade-in, skeleton pulse, modal transitions |
@@ -138,7 +138,7 @@ WikiLive решает проблему разрозненных корпорат
 | X2 | Комментарии | CRUD API, sidebar panel, resolve/unresolve, быстрый коммент из bubble menu |
 | X3 | Граф знаний | `react-force-graph-2d`, hover preview, click navigate |
 | X4 | AI-ассистент | 7 операций через MWS GPT (+ **Humanizer**), **SSE streaming**, slash + bubble интеграция |
-| X5 | Поиск | Fulltext API, Cmd+P палитра (страницы, таблицы, команды) |
+| X5 | Поиск | Fulltext API, Cmd+Shift+P палитра (страницы, таблицы, команды) |
 | X6 | Шаблоны | 4 шаблона: Meeting Notes, How-To, Project Brief, Table Report |
 | X7 | Table of Contents | Автогенерация из заголовков |
 | X8 | Экспорт | Markdown (download + clipboard) + **PDF** (print-to-PDF) |
@@ -154,6 +154,8 @@ Smoke-прогон перед демо: [docs/SMOKE-CHECKLIST.md](./docs/SMOKE-C
 Полный реестр пользовательских сценариев: [docs/USE-CASE-INVENTORY.md](./docs/USE-CASE-INVENTORY.md)
 
 Подробный пакет ручного тестирования для команды: [docs/MANUAL-TEST-SUITE.md](./docs/MANUAL-TEST-SUITE.md)
+
+Отдельная UML component diagram для сдачи: [docs/UML-COMPONENT-DIAGRAM.md](./docs/UML-COMPONENT-DIAGRAM.md)
 
 ---
 
@@ -310,6 +312,7 @@ wikilive/
 ## Дополнительные ссылки
 
 - [Архитектура](./docs/architecture.md)
+- [UML Component Diagram](./docs/UML-COMPONENT-DIAGRAM.md)
 - [API Reference](./docs/API.md)
 - [Design Kit (Figma)](https://www.figma.com/design/iUKNWUxfZYSyRhADjDEHYs/Страницы?node-id=0-1&t=vrD0oEw890LIfQH9-1&roistat_visit=2543397)
 - [Документация MWS Tables](https://tables.mws.ru/share/shrYqJpkbKTqoKWy53AR9/npgC5QK8V65u0ruUy0)

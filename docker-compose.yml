@@ -24,7 +24,7 @@ services:
     volumes:
       - wikilive_collab:/data/collab
     healthcheck:
-      test: ["CMD", "wget", "--spider", "-q", "http://localhost:1234/health"]
+      test: ["CMD", "wget", "--spider", "-q", "http://127.0.0.1:1234/health"]
       interval: 10s
       timeout: 5s
       retries: 5

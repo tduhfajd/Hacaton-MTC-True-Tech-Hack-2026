@@ -29,7 +29,7 @@ export function SearchPalette({ onOpenGraph }: SearchPaletteProps) {
 
   useEffect(() => {
     function handleKey(e: KeyboardEvent) {
-      if ((e.metaKey || e.ctrlKey) && e.key === "p") {
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         setOpen((v) => !v);
       }
@@ -277,7 +277,7 @@ export function SearchPalette({ onOpenGraph }: SearchPaletteProps) {
             gap: 12,
           }}
         >
-          <span><kbd style={{ fontFamily: "inherit" }}>{modKey}P</kbd> открыть снова</span>
+          <span><kbd style={{ fontFamily: "inherit" }}>{modKey}Shift+P</kbd> открыть снова</span>
           <span><kbd style={{ fontFamily: "inherit" }}>↑↓</kbd> навигация</span>
           <span><kbd style={{ fontFamily: "inherit" }}>Enter</kbd> открыть</span>
           <span><kbd style={{ fontFamily: "inherit" }}>Esc</kbd> закрыть</span>
