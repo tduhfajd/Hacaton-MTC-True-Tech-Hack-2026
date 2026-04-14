@@ -3,6 +3,8 @@ package com.wikilive.repo;
 import com.wikilive.model.WikiPage;
 import java.util.List;
 import java.util.UUID;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -10,6 +12,8 @@ import org.springframework.data.repository.query.Param;
 public interface WikiPageRepository extends JpaRepository<WikiPage, UUID> {
 
     List<WikiPage> findAllByOrderByUpdatedAtDesc();
+
+    Page<WikiPage> findAllByOrderByUpdatedAtDesc(Pageable pageable);
 
     @Query("SELECT p FROM WikiPage p WHERE LOWER(p.title) LIKE LOWER(CONCAT('%', :q, '%')) " +
            "OR LOWER(p.content) LIKE LOWER(CONCAT('%', :q, '%')) ORDER BY p.updatedAt DESC")

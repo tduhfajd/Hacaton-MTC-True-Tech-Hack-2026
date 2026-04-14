@@ -1,18 +1,20 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { createPage, listPages, type PageSummary } from "../../api";
+import { createPage, listPagesPaged, type PageSummary } from "../../api";
 
 type Props = { open: boolean; onToggle: () => void };
 
 export function Sidebar({ open }: Props) {
+  const SIDEBAR_PAGE_SIZE = 20;
   const [pages, setPages] = useState<PageSummary[] | null>(null);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [creating, setCreating] = useState(false);
   const location = useLocation();
   const navigate = useNavigate();
 
   useEffect(() => {
-    listPages()
-      .then(setPages)
+    listPagesPaged(0, SIDEBAR_PAGE_SIZE)
+      .then((result) => { setPages(result.content); setTotalCount(result.totalElements); })
       .catch(() => setPages([]));
   }, [location.pathname]);
 
@@ -123,6 +125,21 @@ export function Sidebar({ open }: Props) {
                 <SidebarPageItem key={p.id} page={p} activeId={activeId} />
               ))}
             </ul>
+            {totalCount != null && totalCount > recent.length && (
+              <Link
+                to="/"
+                style={{
+                  display: "block",
+                  padding: "8px 10px",
+                  fontSize: 12,
+                  color: "var(--color-text-tertiary)",
+                  textDecoration: "none",
+                  textAlign: "center",
+                }}
+              >
+                Все страницы ({totalCount})
+              </Link>
+            )}
           </>
         )}
       </div>

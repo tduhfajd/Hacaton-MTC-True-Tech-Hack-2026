@@ -26,9 +26,23 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
   const [ready, setReady] = useState(false);
   const [hovered, setHovered] = useState<FGNode | null>(null);
   const [tooltipPos, setTooltipPos] = useState({ x: 0, y: 0 });
+  const [dims, setDims] = useState<{ w: number; h: number } | null>(null);
   const navigate = useNavigate();
   const containerRef = useRef<HTMLDivElement>(null);
   const fgRef = useRef<any>(null);
+
+  useEffect(() => {
+    if (!open) { setDims(null); return; }
+    const measure = () => {
+      const el = containerRef.current;
+      if (el && el.clientWidth > 0 && el.clientHeight > 0) {
+        setDims({ w: el.clientWidth, h: el.clientHeight });
+      } else {
+        requestAnimationFrame(measure);
+      }
+    };
+    requestAnimationFrame(measure);
+  }, [open, ready]);
 
   useEffect(() => {
     if (!open) return;
@@ -42,16 +56,19 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
         ForceGraph2D = m.default;
       }),
     ]).then(([graphData]: [GraphData, void]) => {
+      const nodeSet = new Set(graphData.nodes.map((n) => n.id));
       const nodes: FGNode[] = graphData.nodes.map((n) => ({
         id: n.id,
         name: n.title || "Без названия",
         linkCount: n.linkCount,
-        val: Math.max(2, n.linkCount + 1) * 2,
+        val: Math.max(1, n.linkCount + 1),
       }));
-      const links: FGLink[] = graphData.edges.map((e) => ({
-        source: e.from,
-        target: e.to,
-      }));
+      const links: FGLink[] = graphData.edges
+        .filter((e) => nodeSet.has(e.from) && nodeSet.has(e.to))
+        .map((e) => ({
+          source: e.from,
+          target: e.to,
+        }));
       setData({ nodes, links });
       setReady(true);
     });
@@ -60,11 +77,14 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
   useEffect(() => {
     if (!fgRef.current || !data) return;
     const fg = fgRef.current;
-    fg.d3Force("charge")?.strength(-120).distanceMax(250);
-    fg.d3Force("link")?.distance(60);
-    fg.d3Force("center")?.strength(0.8);
+    fg.d3Force("charge")?.strength(-80).distanceMax(200);
+    fg.d3Force("link")?.distance(50);
+    fg.d3Force("center")?.strength(1.0);
     try { fg.d3Force("collide", null); } catch {}
-  }, [data, ready]);
+    const t1 = setTimeout(() => { try { fg.zoomToFit(400, 30); } catch {} }, 500);
+    const t2 = setTimeout(() => { try { fg.zoomToFit(400, 30); } catch {} }, 1500);
+    return () => { clearTimeout(t1); clearTimeout(t2); };
+  }, [data, ready, dims]);
 
   const handleNodeClick = useCallback(
     (node: { id?: string | number }) => {
@@ -116,7 +136,7 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
       const anyHover = !!hoveredId;
       const dimmed = anyHover && !isHov && !isNeighbor && !isCurrent;
 
-      const baseR = Math.sqrt(node.val) * 1.6;
+      const baseR = Math.sqrt(node.val) * 2.0;
       const r = (isHov ? baseR * 1.3 : baseR);
 
       if (isCurrent) {
@@ -157,7 +177,7 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
       }
 
       const label = truncate(node.name, 22);
-      const fontSize = Math.min(Math.max(12 / globalScale, 3.5), 14);
+      const fontSize = Math.min(Math.max(10 / globalScale, 2.5), 11);
       ctx.font = `500 ${fontSize}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
       ctx.textAlign = "center";
       ctx.textBaseline = "top";
@@ -200,18 +220,18 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
 
   const linkColorFn = useCallback(
     (link: FGLink) => {
-      if (!hoveredId) return "rgba(107,92,231,0.18)";
+      if (!hoveredId) return "rgba(107,92,231,0.35)";
       const s = nodeId(link.source);
       const t = nodeId(link.target);
-      if (s === hoveredId || t === hoveredId) return "rgba(107,92,231,0.55)";
-      return "rgba(210,215,220,0.12)";
+      if (s === hoveredId || t === hoveredId) return "rgba(107,92,231,0.7)";
+      return "rgba(210,215,220,0.3)";
     },
     [hoveredId]
   );
 
   const linkWidthFn = useCallback(
     (link: FGLink) => {
-      if (!hoveredId) return 1;
+      if (!hoveredId) return 2.5;
       const s = nodeId(link.source);
       const t = nodeId(link.target);
       return (s === hoveredId || t === hoveredId) ? 2.2 : 0.4;
@@ -290,15 +310,15 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
               </div>
             </div>
           )}
-          {ready && data && ForceGraph2D && containerRef.current && (
+          {ready && data && ForceGraph2D && dims && (
             <ForceGraph2D
               ref={fgRef}
               graphData={data}
-              width={containerRef.current.clientWidth || 800}
-              height={containerRef.current.clientHeight || 500}
+              width={dims.w}
+              height={dims.h}
               backgroundColor={BG}
               nodeLabel={() => ""}
-              nodeRelSize={4}
+              nodeRelSize={5}
               nodeCanvasObjectMode={() => "replace" as const}
               nodeCanvasObject={paintNode as any}
               linkColor={linkColorFn as any}
@@ -307,7 +327,6 @@ export function GraphModal({ open, onClose, currentPageId }: Props) {
               linkDirectionalArrowRelPos={0.9}
               linkDirectionalArrowColor={linkColorFn as any}
               linkCurvature={0.12}
-              linkLineDash={hoveredId ? undefined : [4, 3]}
               onNodeClick={handleNodeClick}
               onNodeHover={handleNodeHover as any}
               cooldownTicks={120}
