@@ -183,6 +183,30 @@ sudo usermod -aG docker $USER && newgrp docker
 
 ---
 
+### Общие проблемы (все ОС)
+
+**Maven: `bad_record_mac` / `Tag mismatch` при сборке backend**
+
+При первом `docker compose up --build` или при запуске backend-тестов Maven может упасть с ошибкой:
+
+```
+Could not transfer artifact ... from/to central: (bad_record_mac) Tag mismatch
+```
+
+Это **транзиентная TLS-ошибка** сети при скачивании зависимостей из Maven Central. Не связана с кодом проекта. Решение — просто повторить команду:
+
+```bash
+# Если упало при сборке:
+docker compose up --build
+
+# Если упало при тестах:
+docker run --rm -v "$(pwd)/backend":/app -w /app maven:3.9-eclipse-temurin-21 mvn test
+```
+
+При повторном запуске Maven использует уже скачанные зависимости из кеша и обычно проходит без ошибок. Если ошибка повторяется — проверьте стабильность интернет-соединения или попробуйте через VPN.
+
+---
+
 ### После запуска
 
 После `docker compose up --build` дождитесь строки:
@@ -564,6 +588,8 @@ docker run --rm -v "$(pwd)/backend":/app -w /app maven:3.9-eclipse-temurin-21 mv
 Ожидаемый результат: `BUILD SUCCESS`. Предупреждение `MWS tables discovery failed, using configured catalog fallback` — **нормальное поведение**: внешний API MWS Tables недоступен в тестовой среде, сервис автоматически переключается на локальный fallback-каталог.
 
 > **Первый запуск** может занять 1–2 минуты (скачивание Maven-зависимостей в кеш Docker). Повторные запуски — ~10 секунд.
+>
+> Если Maven падает с ошибкой `bad_record_mac` / `Tag mismatch` — это транзиентная TLS-ошибка сети. Просто повторите команду (подробнее — в разделе «Общие проблемы» выше).
 
 ### Ручное тестирование
 

@@ -37,11 +37,11 @@ export function SearchPalette({ onOpenGraph }: SearchPaletteProps) {
     function handleOpenEvent() {
       setOpen(true);
     }
-    window.addEventListener("keydown", handleKey);
-    window.addEventListener("wikilive-open-search", handleOpenEvent);
+    globalThis.addEventListener("keydown", handleKey);
+    globalThis.addEventListener("wikilive-open-search", handleOpenEvent);
     return () => {
-      window.removeEventListener("keydown", handleKey);
-      window.removeEventListener("wikilive-open-search", handleOpenEvent);
+      globalThis.removeEventListener("keydown", handleKey);
+      globalThis.removeEventListener("wikilive-open-search", handleOpenEvent);
     };
   }, []);
 

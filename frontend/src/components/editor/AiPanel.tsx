@@ -1,12 +1,12 @@
 import { useEffect, useRef, useState, useCallback } from "react";
 import { aiStream, type AiAction } from "../../api";
 
-type Props = {
+type Props = Readonly<{
   text: string;
   action: AiAction;
   onInsert: (text: string) => void;
   onClose: () => void;
-};
+}>;
 
 export function AiPanel({ text, action, onInsert, onClose }: Props) {
   const [result, setResult] = useState("");

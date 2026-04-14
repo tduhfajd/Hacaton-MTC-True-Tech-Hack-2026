@@ -74,7 +74,7 @@ export function exportPdf(title: string) {
   const editorEl = document.querySelector(".ProseMirror");
   if (!editorEl) return;
 
-  const printWin = window.open("", "_blank");
+  const printWin = globalThis.open("", "_blank");
   if (!printWin) return;
 
   const styles = Array.from(document.styleSheets)
@@ -83,7 +83,8 @@ export function exportPdf(title: string) {
     })
     .join("\n");
 
-  printWin.document.write(`<!DOCTYPE html><html><head>
+  const doc = printWin.document;
+  doc.head.innerHTML = `
     <title>${title}</title>
     <style>
       ${styles}
@@ -93,12 +94,8 @@ export function exportPdf(title: string) {
         body { padding: 20px; }
         .embedded-table-block { break-inside: avoid; }
       }
-    </style>
-  </head><body>
-    <h1>${title}</h1>
-    ${editorEl.innerHTML}
-  </body></html>`);
-  printWin.document.close();
+    </style>`;
+  doc.body.innerHTML = `<h1>${title}</h1>${editorEl.innerHTML}`;
   setTimeout(() => {
     printWin.print();
   }, 300);

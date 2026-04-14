@@ -51,7 +51,7 @@ export default function App() {
           <button
             type="button"
             className="wl-btn wl-btn-ghost"
-            onClick={() => window.dispatchEvent(new CustomEvent("wikilive-open-search"))}
+            onClick={() => globalThis.dispatchEvent(new CustomEvent("wikilive-open-search"))}
             title="Поиск страниц и таблиц (⌘P / Ctrl+P)"
           >
             🔍 Поиск

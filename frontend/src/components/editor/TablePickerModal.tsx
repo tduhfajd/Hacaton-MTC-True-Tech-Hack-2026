@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
 import { listTables, getTableViews, type TableSummary, type TableView } from "../../api";
 
-type Props = {
+type Props = Readonly<{
   open: boolean;
   onClose: () => void;
   onPick: (table: TableSummary & { viewId?: string | null; viewType?: string }) => void;
-};
+}>;
 
 export function TablePickerModal({ open, onClose, onPick }: Props) {
   const [tables, setTables] = useState<TableSummary[]>([]);

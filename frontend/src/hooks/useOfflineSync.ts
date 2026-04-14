@@ -48,7 +48,7 @@ export function useOfflineSync() {
                 conflictReason: "offline-sync",
               });
               await removeSyncEntry(entry.pageId);
-              window.dispatchEvent(
+              globalThis.dispatchEvent(
                 new CustomEvent("wikilive-sync-conflict", {
                   detail: {
                     pageId: entry.pageId,
@@ -66,10 +66,10 @@ export function useOfflineSync() {
 
     const onOnline = () => void flushQueue();
 
-    window.addEventListener("online", onOnline);
+    globalThis.addEventListener("online", onOnline);
 
     if (navigator.onLine) void flushQueue();
 
-    return () => window.removeEventListener("online", onOnline);
+    return () => globalThis.removeEventListener("online", onOnline);
   }, []);
 }

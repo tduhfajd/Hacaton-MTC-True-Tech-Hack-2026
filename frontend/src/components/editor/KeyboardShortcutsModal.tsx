@@ -1,7 +1,7 @@
-type Props = {
+type Props = Readonly<{
   open: boolean;
   onClose: () => void;
-};
+}>;
 
 const rows: { keys: string; desc: string }[] = [
   { keys: "⌘S", desc: "Сохранить страницу" },
