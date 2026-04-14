@@ -68,12 +68,12 @@ function isEmptyTipTapDoc(json: unknown): boolean {
   return false;
 }
 
-type Props = {
+type Props = Readonly<{
   page: Page;
   onPageUpdated: (p: Page) => void;
   onEditorReady?: (editor: Editor | null) => void;
   onDeleted?: () => void;
-};
+}>;
 
 export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Props) {
   const [title, setTitle] = useState(page.title);
@@ -171,7 +171,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         lastSavedContent.current = docJson;
         lastSavedTitle.current = updated.title;
         onPageUpdated(updated);
-        window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
+        globalThis.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
         setSaveState("saved");
         await clearDraft(page.id);
         await cachePage(updated);
@@ -196,7 +196,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
               lastSavedContent.current = docJson;
               lastSavedTitle.current = retryUpdated.title;
               onPageUpdated(retryUpdated);
-              window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: retryUpdated }));
+              globalThis.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: retryUpdated }));
               setSaveState("saved");
               await clearDraft(page.id);
               await cachePage(retryUpdated);
@@ -264,11 +264,11 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   useEffect(() => {
     const onOnline = () => setOnline(true);
     const onOffline = () => setOnline(false);
-    window.addEventListener("online", onOnline);
-    window.addEventListener("offline", onOffline);
+    globalThis.addEventListener("online", onOnline);
+    globalThis.addEventListener("offline", onOffline);
     return () => {
-      window.removeEventListener("online", onOnline);
-      window.removeEventListener("offline", onOffline);
+      globalThis.removeEventListener("online", onOnline);
+      globalThis.removeEventListener("offline", onOffline);
     };
   }, []);
 
@@ -311,8 +311,8 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         setHelpOpen(true);
       }
     };
-    window.addEventListener("keydown", onKey, true);
-    return () => window.removeEventListener("keydown", onKey, true);
+    globalThis.addEventListener("keydown", onKey, true);
+    return () => globalThis.removeEventListener("keydown", onKey, true);
   }, [forceSaveNow]);
 
   useEffect(() => {
@@ -339,8 +339,8 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
       setSaveState("conflict");
     };
 
-    window.addEventListener("wikilive-sync-conflict", onConflict);
-    return () => window.removeEventListener("wikilive-sync-conflict", onConflict);
+    globalThis.addEventListener("wikilive-sync-conflict", onConflict);
+    return () => globalThis.removeEventListener("wikilive-sync-conflict", onConflict);
   }, [page.id]);
 
   const editor = useEditor(
@@ -503,7 +503,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
             if (extLink) {
               event.preventDefault();
               const href = extLink.getAttribute("href");
-              if (href) window.open(href, "_blank", "noopener");
+              if (href) globalThis.open(href, "_blank", "noopener");
               return true;
             }
             return false;
@@ -525,11 +525,11 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
 
   useEffect(() => {
     if (!editor) return;
-    const t = window.setTimeout(() => {
+    const t = globalThis.setTimeout(() => {
       if (document.activeElement instanceof HTMLElement && document.activeElement.closest(".wl-modal")) return;
       editor.commands.focus("end");
     }, 80);
-    return () => window.clearTimeout(t);
+    return () => globalThis.clearTimeout(t);
   }, [editor, page.id]);
 
   const seedCollabRef = useRef(false);
@@ -676,7 +676,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
     const { from, to, empty } = ed.state.selection;
     const selectedText = empty ? "" : ed.state.doc.textBetween(from, to, "\n").trim();
     if (!selectedText) return;
-    const content = window.prompt("Комментарий:");
+    const content = globalThis.prompt("Комментарий:");
     if (!content?.trim()) return;
 
     try {
@@ -687,19 +687,19 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         to,
         collabUser.name
       );
-      window.dispatchEvent(
+      globalThis.dispatchEvent(
         new CustomEvent("wikilive-open-comments", {
           detail: { pageId: page.id },
         })
       );
-      window.dispatchEvent(
+      globalThis.dispatchEvent(
         new CustomEvent("wikilive-comment-created", {
           detail: created,
         })
       );
     } catch (error) {
       console.error(error);
-      window.alert("Не удалось создать комментарий");
+      globalThis.alert("Не удалось создать комментарий");
     }
   }
 
@@ -821,7 +821,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           await patchPageMeta(page.id, { favorite: isFav });
           const updated = { ...page, favorite: isFav };
           onPageUpdated(updated);
-          window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
+          globalThis.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
         }} style={{ fontSize: 11, color: page.favorite ? "var(--color-accent)" : undefined }} title="Избранное">
           {page.favorite ? "★" : "☆"}
         </button>
@@ -870,7 +870,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
             await patchPageMeta(page.id, { icon: next });
             const updated = { ...page, icon: next };
             onPageUpdated(updated);
-            window.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
+            globalThis.dispatchEvent(new CustomEvent("wiki-page-updated", { detail: updated }));
           }}
           style={{ fontSize: 28, background: "transparent", border: "none", cursor: "pointer", padding: 0, lineHeight: 1, marginTop: 2 }}
           title="Сменить иконку"

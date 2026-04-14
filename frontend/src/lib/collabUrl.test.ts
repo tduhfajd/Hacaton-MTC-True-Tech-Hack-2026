@@ -22,18 +22,17 @@ describe("collabWebSocketUrl", () => {
 
   it("builds ws:// URL from window location for http", async () => {
     vi.stubEnv("VITE_COLLAB_URL", "");
-    Object.defineProperty(globalThis, "window", {
-      value: {
-        location: { protocol: "http:", host: "localhost:3000" },
-      },
+    const origLocation = globalThis.location;
+    Object.defineProperty(globalThis, "location", {
+      value: { protocol: "http:", host: "localhost:3000" },
       writable: true,
       configurable: true,
     });
     const { collabWebSocketUrl } = await import("./collabUrl");
     const url = collabWebSocketUrl();
     expect(url).toBe("ws://localhost:3000/collab/");
-    Object.defineProperty(globalThis, "window", {
-      value: originalWindow,
+    Object.defineProperty(globalThis, "location", {
+      value: origLocation,
       writable: true,
       configurable: true,
     });
@@ -41,18 +40,17 @@ describe("collabWebSocketUrl", () => {
 
   it("builds wss:// URL for https", async () => {
     vi.stubEnv("VITE_COLLAB_URL", "");
-    Object.defineProperty(globalThis, "window", {
-      value: {
-        location: { protocol: "https:", host: "wiki.example.com" },
-      },
+    const origLocation = globalThis.location;
+    Object.defineProperty(globalThis, "location", {
+      value: { protocol: "https:", host: "wiki.example.com" },
       writable: true,
       configurable: true,
     });
     const { collabWebSocketUrl } = await import("./collabUrl");
     const url = collabWebSocketUrl();
     expect(url).toBe("wss://wiki.example.com/collab/");
-    Object.defineProperty(globalThis, "window", {
-      value: originalWindow,
+    Object.defineProperty(globalThis, "location", {
+      value: origLocation,
       writable: true,
       configurable: true,
     });

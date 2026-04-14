@@ -61,8 +61,8 @@ export function PageEditorView() {
       if (!detail || detail.pageId !== idRef.current) return;
       setActiveTab("comments");
     };
-    window.addEventListener("wikilive-open-comments", onOpenComments);
-    return () => window.removeEventListener("wikilive-open-comments", onOpenComments);
+    globalThis.addEventListener("wikilive-open-comments", onOpenComments);
+    return () => globalThis.removeEventListener("wikilive-open-comments", onOpenComments);
   }, []);
 
   if (!id) return null;

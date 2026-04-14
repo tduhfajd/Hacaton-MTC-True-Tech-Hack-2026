@@ -2,11 +2,11 @@ import { useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { BubbleMenu } from "@tiptap/react";
 
-type Props = {
+type Props = Readonly<{
   editor: Editor | null;
   onAiRewrite?: () => void;
   onComment?: () => void;
-};
+}>;
 
 const btnStyle = (active: boolean): React.CSSProperties => ({
   width: 28,

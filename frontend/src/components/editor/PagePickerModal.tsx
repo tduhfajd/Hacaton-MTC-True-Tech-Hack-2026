@@ -1,12 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { listPages, type PageSummary } from "../../api";
 
-type Props = {
+type Props = Readonly<{
   open: boolean;
   currentPageId: string;
   onClose: () => void;
   onPick: (page: PageSummary) => void;
-};
+}>;
 
 export function PagePickerModal({ open, currentPageId, onClose, onPick }: Props) {
   const [pages, setPages] = useState<PageSummary[]>([]);

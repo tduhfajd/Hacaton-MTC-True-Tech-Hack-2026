@@ -9,11 +9,11 @@ import {
 } from "../../api";
 import { diffWords } from "../../lib/textDiff";
 
-type Props = {
+type Props = Readonly<{
   pageId: string;
   currentRevision: number;
   onRestored: (restoredPage: Page) => void;
-};
+}>;
 
 export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
   const [items, setItems] = useState<VersionSummary[] | null>(null);
@@ -109,6 +109,8 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
                 }}
                 onMouseOver={(e) => { e.currentTarget.style.background = "var(--color-violet-bg)"; }}
                 onMouseOut={(e) => { e.currentTarget.style.background = "transparent"; }}
+                onFocus={(e) => { e.currentTarget.style.background = "var(--color-violet-bg)"; }}
+                onBlur={(e) => { e.currentTarget.style.background = "transparent"; }}
               >
                 <div style={{ fontWeight: 500, display: "flex", alignItems: "center", gap: 6 }}>
                   {v.author && (
@@ -237,6 +239,8 @@ export function VersionsPanel({ pageId, currentRevision, onRestored }: Props) {
             }}
             onMouseOver={(e) => { if (!restoring) e.currentTarget.style.background = "var(--color-violet-hover)"; }}
             onMouseOut={(e) => { e.currentTarget.style.background = "var(--color-violet)"; }}
+            onFocus={(e) => { if (!restoring) e.currentTarget.style.background = "var(--color-violet-hover)"; }}
+            onBlur={(e) => { e.currentTarget.style.background = "var(--color-violet)"; }}
           >
             {restoring ? "Восстановление…" : "Восстановить версию"}
           </button>

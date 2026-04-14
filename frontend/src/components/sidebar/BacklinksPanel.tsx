@@ -2,7 +2,7 @@ import { Link } from "react-router-dom";
 import { useEffect, useState } from "react";
 import { getBacklinks, type PageSummary } from "../../api";
 
-type Props = { pageId: string };
+type Props = Readonly<{ pageId: string }>;
 
 export function BacklinksPanel({ pageId }: Props) {
   const [items, setItems] = useState<PageSummary[] | null>(null);

@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
 import { createPage, listPagesPaged, type PageSummary } from "../../api";
 
-type Props = { open: boolean; onToggle: () => void };
+type Props = Readonly<{ open: boolean; onToggle: () => void }>;
 
 export function Sidebar({ open }: Props) {
   const SIDEBAR_PAGE_SIZE = 20;
@@ -28,8 +28,8 @@ export function Sidebar({ open }: Props) {
           : prev
       );
     };
-    window.addEventListener("wiki-page-updated", handler);
-    return () => window.removeEventListener("wiki-page-updated", handler);
+    globalThis.addEventListener("wiki-page-updated", handler);
+    return () => globalThis.removeEventListener("wiki-page-updated", handler);
   }, []);
 
   async function handleCreate() {

@@ -7,7 +7,7 @@ import {
   type CommentData,
 } from "../../api";
 
-type Props = { pageId: string };
+type Props = Readonly<{ pageId: string }>;
 
 export function CommentsPanel({ pageId }: Props) {
   const [items, setItems] = useState<CommentData[] | null>(null);
@@ -32,8 +32,8 @@ export function CommentsPanel({ pageId }: Props) {
         return [detail, ...(prev ?? [])];
       });
     };
-    window.addEventListener("wikilive-comment-created", onCreated);
-    return () => window.removeEventListener("wikilive-comment-created", onCreated);
+    globalThis.addEventListener("wikilive-comment-created", onCreated);
+    return () => globalThis.removeEventListener("wikilive-comment-created", onCreated);
   }, [pageId]);
 
   async function handleCreate() {

@@ -84,7 +84,8 @@ public class AiController {
                         try {
                             emitter.send(SseEmitter.event().data(Map.of("text", chunk)));
                         } catch (java.io.IOException e) {
-                            throw new RuntimeException("Client disconnected", e);
+                            emitter.completeWithError(e);
+                            return;
                         }
                     });
                 } else {
@@ -92,7 +93,8 @@ public class AiController {
                         try {
                             emitter.send(SseEmitter.event().data(Map.of("text", chunk)));
                         } catch (java.io.IOException e) {
-                            throw new RuntimeException("Client disconnected", e);
+                            emitter.completeWithError(e);
+                            return;
                         }
                     });
                 }

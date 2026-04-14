@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { getGraph, type GraphData } from "../../api";
 
-type Props = { open: boolean; onClose: () => void; currentPageId?: string };
+type Props = Readonly<{ open: boolean; onClose: () => void; currentPageId?: string }>;
 
 type FGNode = { id: string; name: string; val: number; linkCount: number; x?: number; y?: number };
 type FGLink = { source: string | FGNode; target: string | FGNode };

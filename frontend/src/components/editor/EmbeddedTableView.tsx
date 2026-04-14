@@ -80,8 +80,8 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
     function onFocus() {
       if (Date.now() - lastLoad.current > 15_000) void load();
     }
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
+    globalThis.addEventListener("focus", onFocus);
+    return () => globalThis.removeEventListener("focus", onFocus);
   }, [load]);
 
   const columns = useMemo(
