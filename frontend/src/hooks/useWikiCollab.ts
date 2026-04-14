@@ -38,14 +38,14 @@ export function useWikiCollab(pageId: string, user: CollabUser) {
     const awareness = provider.awareness;
     if (!awareness) return;
     const syncPeers = () => {
-      const out: CollabPeer[] = [];
+      const seen = new Map<string, CollabPeer>();
       awareness.getStates().forEach((state: Record<string, unknown>, clientId: number) => {
         const u = state.user as { name?: string; color?: string } | undefined;
-        if (u?.name) {
-          out.push({ clientId, name: u.name, color: u.color ?? "#64748b" });
+        if (u?.name && !seen.has(u.name)) {
+          seen.set(u.name, { clientId, name: u.name, color: u.color ?? "#64748b" });
         }
       });
-      setPeers(out);
+      setPeers(Array.from(seen.values()));
     };
     awareness.setLocalStateField("user", user);
     awareness.on("change", syncPeers);

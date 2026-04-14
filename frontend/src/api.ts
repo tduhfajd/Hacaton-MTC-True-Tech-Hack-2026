@@ -22,6 +22,21 @@ export async function listPages(): Promise<PageSummary[]> {
   return r.json();
 }
 
+export type PagedResult = {
+  content: PageSummary[];
+  totalElements: number;
+  totalPages: number;
+  page: number;
+  size: number;
+  last: boolean;
+};
+
+export async function listPagesPaged(page: number, size = 30): Promise<PagedResult> {
+  const r = await fetch(`${base}/api/pages?page=${page}&size=${size}`);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
 export async function getPage(id: string): Promise<Page> {
   const r = await fetch(`${base}/api/pages/${id}`);
   if (!r.ok) throw new Error(await r.text());

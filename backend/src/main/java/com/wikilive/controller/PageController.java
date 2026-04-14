@@ -11,6 +11,7 @@ import com.wikilive.dto.VersionSummaryResponse;
 import com.wikilive.service.PageService;
 import jakarta.validation.Valid;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.*;
@@ -29,8 +30,21 @@ public class PageController {
     /* ---- Pages CRUD ---- */
 
     @GetMapping("/pages")
-    public List<PageSummaryResponse> list() {
-        return pageService.list();
+    public Object list(
+            @RequestParam(required = false) Integer page,
+            @RequestParam(required = false, defaultValue = "30") int size) {
+        if (page == null) {
+            return pageService.list();
+        }
+        var result = pageService.listPaged(page, size);
+        return Map.of(
+            "content", result.getContent(),
+            "totalElements", result.getTotalElements(),
+            "totalPages", result.getTotalPages(),
+            "page", result.getNumber(),
+            "size", result.getSize(),
+            "last", result.isLast()
+        );
     }
 
     @GetMapping("/pages/{id}/backlinks")

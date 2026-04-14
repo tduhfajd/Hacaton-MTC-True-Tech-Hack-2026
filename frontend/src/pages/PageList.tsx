@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useLocation, useNavigate } from "react-router-dom";
-import { createPage, listPages, savePage, patchPageMeta, type PageSummary } from "../api";
+import { createPage, listPagesPaged, savePage, patchPageMeta, type PageSummary } from "../api";
 import { getCachedPageList, cachePageList } from "../lib/draftStore";
 
 const TEMPLATES: { name: string; icon: string; title: string; content: object }[] = [
@@ -75,9 +75,14 @@ const TEMPLATES: { name: string; icon: string; title: string; content: object }[
 ];
 
 export function PageList() {
+  const PAGE_SIZE = 30;
   const [pages, setPages] = useState<PageSummary[] | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [hasMore, setHasMore] = useState(true);
+  const [currentPage, setCurrentPage] = useState(0);
+  const [totalCount, setTotalCount] = useState<number | null>(null);
   const [tableFromPalette, setTableFromPalette] = useState<{ id: string; name: string } | null>(null);
   const navigate = useNavigate();
   const location = useLocation();
@@ -95,15 +100,33 @@ export function PageList() {
       if (cached && !pages) setPages(cached.pages);
     });
 
-    listPages()
-      .then((fresh) => {
-        setPages(fresh);
-        void cachePageList(fresh);
+    listPagesPaged(0, PAGE_SIZE)
+      .then((result) => {
+        setPages(result.content);
+        setHasMore(!result.last);
+        setTotalCount(result.totalElements);
+        setCurrentPage(0);
+        void cachePageList(result.content);
       })
       .catch((e) => {
         if (!pages) setErr(String(e.message));
       });
   }, []);
+
+  async function loadMore() {
+    setLoadingMore(true);
+    try {
+      const nextPage = currentPage + 1;
+      const result = await listPagesPaged(nextPage, PAGE_SIZE);
+      setPages((prev) => [...(prev ?? []), ...result.content]);
+      setHasMore(!result.last);
+      setCurrentPage(nextPage);
+    } catch (e) {
+      setErr(String(e));
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   async function onCreate(template?: typeof TEMPLATES[number]) {
     setCreating(true);
@@ -205,49 +228,69 @@ export function PageList() {
       {pages && pages.length === 0 && <EmptyState onCreate={() => onCreate()} creating={creating} />}
 
       {pages && pages.length > 0 && (
-        <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>
-          {pages.map((p, i) => (
-            <li
-              key={p.id}
-              className="wl-card fade-in"
-              style={{ animationDelay: `${i * 40}ms` }}
-            >
-              <Link
-                to={`/page/${p.id}`}
-                style={{
-                  display: "block",
-                  padding: "14px 18px",
-                  textDecoration: "none",
-                  color: "inherit",
-                }}
+        <>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 8 }}>
+            {pages.map((p, i) => (
+              <li
+                key={p.id}
+                className="wl-card fade-in"
+                style={{ animationDelay: `${Math.min(i, 10) * 40}ms` }}
               >
-                <div
+                <Link
+                  to={`/page/${p.id}`}
                   style={{
-                    fontWeight: 500,
-                    fontSize: 15,
-                    color: "var(--color-text-primary)",
-                    marginBottom: 4,
+                    display: "block",
+                    padding: "14px 18px",
+                    textDecoration: "none",
+                    color: "inherit",
                   }}
                 >
-                  {p.icon ? `${p.icon} ` : ""}{p.title || "Без названия"}
-                  {p.favorite && <span style={{ marginLeft: 6, color: "var(--color-accent)" }}>★</span>}
-                </div>
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: "var(--color-text-tertiary)",
-                    display: "flex",
-                    gap: 8,
-                  }}
-                >
-                  <span>rev {p.revision}</span>
-                  <span>·</span>
-                  <span>{new Date(p.updatedAt).toLocaleString("ru-RU")}</span>
-                </div>
-              </Link>
-            </li>
-          ))}
-        </ul>
+                  <div
+                    style={{
+                      fontWeight: 500,
+                      fontSize: 15,
+                      color: "var(--color-text-primary)",
+                      marginBottom: 4,
+                    }}
+                  >
+                    {p.icon ? `${p.icon} ` : ""}{p.title || "Без названия"}
+                    {p.favorite && <span style={{ marginLeft: 6, color: "var(--color-accent)" }}>★</span>}
+                  </div>
+                  <div
+                    style={{
+                      fontSize: 12,
+                      color: "var(--color-text-tertiary)",
+                      display: "flex",
+                      gap: 8,
+                    }}
+                  >
+                    <span>rev {p.revision}</span>
+                    <span>·</span>
+                    <span>{new Date(p.updatedAt).toLocaleString("ru-RU")}</span>
+                  </div>
+                </Link>
+              </li>
+            ))}
+          </ul>
+          <div style={{ textAlign: "center", padding: "16px 0", display: "flex", flexDirection: "column", alignItems: "center", gap: 8 }}>
+            {totalCount != null && (
+              <span style={{ fontSize: 12, color: "var(--color-text-tertiary)" }}>
+                Показано {pages.length} из {totalCount}
+              </span>
+            )}
+            {hasMore && (
+              <button
+                type="button"
+                className="wl-btn wl-btn-secondary"
+                onClick={loadMore}
+                disabled={loadingMore}
+                style={{ fontSize: 13 }}
+              >
+                {loadingMore ? "Загрузка…" : "Загрузить ещё"}
+              </button>
+            )}
+          </div>
+        </>
       )}
     </div>
   );

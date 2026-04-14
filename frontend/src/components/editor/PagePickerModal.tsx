@@ -71,7 +71,7 @@ export function PagePickerModal({ open, currentPageId, onClose, onPick }: Props)
           <p style={{ color: "var(--color-text-tertiary)", fontSize: 13 }}>Нет совпадений.</p>
         )}
         {!loading && !err && filtered.length > 0 && (
-          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4 }}>
+          <ul style={{ listStyle: "none", padding: 0, margin: 0, display: "flex", flexDirection: "column", gap: 4, maxHeight: 320, overflowY: "auto" }}>
             {filtered.map((p) => (
               <li key={p.id}>
                 <button

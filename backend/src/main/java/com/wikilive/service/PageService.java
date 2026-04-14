@@ -54,6 +54,12 @@ public class PageService {
     }
 
     @Transactional(readOnly = true)
+    public org.springframework.data.domain.Page<PageSummaryResponse> listPaged(int page, int size) {
+        var pageable = org.springframework.data.domain.PageRequest.of(page, size);
+        return pages.findAllByOrderByUpdatedAtDesc(pageable).map(PageSummaryResponse::from);
+    }
+
+    @Transactional(readOnly = true)
     public PageResponse get(UUID id) {
         return pages.findById(id).map(PageResponse::from).orElseThrow(() -> notFound(id));
     }
@@ -73,6 +79,15 @@ public class PageService {
         p.setContent(req.content() != null && !req.content().isBlank() ? req.content() : DEFAULT_DOC);
         p.setRevision(1);
         WikiPage saved = pages.save(p);
+
+        PageVersion ver = new PageVersion();
+        ver.setPageId(saved.getId());
+        ver.setTitle(saved.getTitle());
+        ver.setContent(saved.getContent());
+        ver.setRevision(1);
+        ver.setAuthor(null);
+        versions.save(ver);
+
         linkIndex.reindexOutgoing(saved.getId(), saved.getContent());
         return PageResponse.from(saved);
     }
