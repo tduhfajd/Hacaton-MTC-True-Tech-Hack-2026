@@ -16,11 +16,16 @@
 
 **Контакты капитана:** [vadim@evgrafov.biz](mailto:vadim@evgrafov.biz) · Telegram: [@vadim_evgrafov](https://t.me/vadim_evgrafov)
 
+**Развёрнутый проект:** [https://mwstables.vadimevgrafov.ru](https://mwstables.vadimevgrafov.ru)
+
 ---
 
 ## Установка и запуск
 
 Проект полностью контейнеризирован — для запуска нужны только **Git** и **Docker**. Ниже приведены инструкции по установке для каждой ОС.
+
+> **Если `git clone` не удаётся** (проблемы с SSH-ключами, сетью и т.д.) — скачайте репозиторий архивом через веб-интерфейс GitLab:
+> [Скачать ZIP](https://git.truetecharena.ru/tta/true-tech-hack2026-wikilive/21/task-repo/-/archive/main/task-repo-main.zip), распакуйте и перейдите в папку `task-repo-main`.
 
 ### Предварительные требования
 
@@ -54,7 +59,7 @@ docker --version          # Docker version 24+
 docker compose version    # Docker Compose version v2.20+
 
 # 4. Клонировать проект
-git clone <repo-url>
+git clone git@git.truetecharena.ru:tta/true-tech-hack2026-wikilive/21/task-repo.git
 cd task-repo
 
 # 5. Создать .env с ключами
@@ -96,7 +101,7 @@ docker --version          # Docker version 24+
 docker compose version    # Docker Compose version v2.20+
 
 # 5. Клонировать проект
-git clone <repo-url> && cd task-repo
+git clone git@git.truetecharena.ru:tta/true-tech-hack2026-wikilive/21/task-repo.git && cd task-repo
 
 # 6. Создать .env с ключами
 cp .env.example .env
@@ -141,7 +146,7 @@ docker --version          # Docker version 24+
 docker compose version    # Docker Compose version v2.20+
 
 # 5. Клонировать проект
-git clone <repo-url> && cd task-repo
+git clone git@git.truetecharena.ru:tta/true-tech-hack2026-wikilive/21/task-repo.git && cd task-repo
 
 # 6. Создать .env с ключами
 cp .env.example .env
@@ -291,7 +296,7 @@ WikiLive решает проблему разрозненных корпорат
 | I5 | Множественные таблицы | Несколько `EmbeddedTable` нод на одной странице |
 | I6 | Фильтрация | ПКМ на заголовке → текстовый фильтр по столбцу |
 | I7 | Metadata footer | Количество строк, время обновления, view ID, имя таблицы |
-| I8 | BFF-прокси | 6 endpoints: list, records, fields, views, update row; авто-обнаружение из Space |
+| I8 | BFF-прокси | 5 endpoints: list, records, fields, views, update row; авто-обнаружение из Space |
 
 #### Таблицы в пространстве MWS Tables
 
@@ -464,15 +469,15 @@ wikilive/
 ├── frontend/                   # React 18, TypeScript, Vite
 │   ├── src/
 │   │   ├── components/
-│   │   │   ├── editor/         # TipTap editor, extensions, bubble menu, AI panel
+│   │   │   ├── editor/         # TipTap editor, extensions, bubble menu, AI panel, SlashMenu
 │   │   │   ├── sidebar/        # Sidebar, backlinks, versions, comments
-│   │   │   ├── SearchPalette.tsx
-│   │   │   └── SlashMenu.tsx
+│   │   │   ├── graph/          # GraphModal
+│   │   │   └── SearchPalette.tsx
 │   │   ├── pages/              # PageList, PageEditorView
 │   │   ├── hooks/              # useWikiCollab, useOfflineSync
-│   │   ├── lib/                # draftStore, exportMarkdown, textDiff, collabIdentity, collabUrl
-│   │   ├── test/               # Vitest setup + 4 test-файла (29 тестов)
-│   │   └── api.ts              # API client
+│   │   ├── lib/                # draftStore, exportMarkdown, textDiff, collabIdentity, collabUrl, markdownToHtml
+│   │   ├── test/               # Vitest setup
+│   │   └── api.ts              # API client (+ 4 test-файла *.test.ts, 29 тестов)
 │   ├── nginx.conf              # SPA + /api proxy + /actuator proxy + /collab proxy
 │   └── Dockerfile              # Multi-stage: npm build → Nginx Alpine
 ├── collab/                     # Hocuspocus WebSocket server
@@ -484,11 +489,12 @@ wikilive/
 │   ├── FEATURES.md             # Детальное описание всех фич
 │   ├── USE-CASE-INVENTORY.md   # Полный инвентарь пользовательских сценариев
 │   ├── MANUAL-TEST-SUITE.md    # Полный набор ручных тест-кейсов
+│   ├── SMOKE-CHECKLIST.md      # Smoke-прогон перед демо
+│   ├── UML-COMPONENT-DIAGRAM.md # UML-диаграмма компонентов
 │   ├── DEPLOYMENT.md           # Инструкция по развёртыванию
 │   └── CONTRIBUTING.md         # Гайд для разработчиков
 ├── docker-compose.yml          # Оркестрация всех сервисов
 ├── .env.example                # Шаблон переменных окружения
-├── CHANGELOG.md                # История изменений
 └── PLAN.md                     # Продуктовый план
 ```
 
@@ -529,13 +535,41 @@ wikilive/
 | Backend unit | JUnit 5 + Mockito | 3 | PageService (CRUD, restore, optimistic lock) |
 | Frontend unit | Vitest + Testing Library | 29 | textDiff, exportMarkdown, collabUrl, API client (fetch mock, 409 conflict, SSE fallback) |
 
-```bash
-# Запустить фронтенд-тесты
-cd frontend && npm test
+### Frontend-тесты (Vitest)
 
-# Запустить бэкенд-тесты (внутри Docker)
-docker compose exec backend ./mvnw test
+**Вариант A — Node.js установлен локально (Node 18+):**
+
+```bash
+cd frontend
+npm ci            # установить зависимости (один раз)
+npm test          # запустить тесты
 ```
+
+**Вариант B — только Docker (ничего не устанавливая на хост):**
+
+```bash
+docker run --rm -v "$(pwd)/frontend":/app -w /app node:18-alpine sh -c "npm ci && npm test"
+```
+
+Ожидаемый результат: `4 passed (4)` test-файла, `29 passed (29)` тестов.
+
+### Backend-тесты (JUnit 5)
+
+> В репозитории **нет Maven-wrapper** (`mvnw`), поэтому для запуска тестов используйте Docker — никакой локальной установки Java/Maven не требуется.
+
+```bash
+docker run --rm -v "$(pwd)/backend":/app -w /app maven:3.9-eclipse-temurin-21 mvn test
+```
+
+Ожидаемый результат: `BUILD SUCCESS`. Предупреждение `MWS tables discovery failed, using configured catalog fallback` — **нормальное поведение**: внешний API MWS Tables недоступен в тестовой среде, сервис автоматически переключается на локальный fallback-каталог.
+
+> **Первый запуск** может занять 1–2 минуты (скачивание Maven-зависимостей в кеш Docker). Повторные запуски — ~10 секунд.
+
+### Ручное тестирование
+
+Полный набор ручных тест-кейсов для проверки функциональности: [docs/MANUAL-TEST-SUITE.md](./docs/MANUAL-TEST-SUITE.md)
+
+Быстрый smoke-чеклист перед демо: [docs/SMOKE-CHECKLIST.md](./docs/SMOKE-CHECKLIST.md)
 
 ---
 

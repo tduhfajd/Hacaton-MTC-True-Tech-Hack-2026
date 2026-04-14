@@ -67,6 +67,7 @@ graph TB
         AC["AiController"]
         CC["CommentController"]
         SC["SearchController"]
+        ColC["CollabController"]
     end
 
     subgraph "Services"
@@ -81,6 +82,7 @@ graph TB
         PLR["PageLinkRepository"]
         PVR["PageVersionRepository"]
         CR["CommentRepository"]
+        CSR["CollabStateRepository"]
     end
 
     PC --> PS --> WPR
@@ -89,6 +91,7 @@ graph TB
     TC --> TP
     AC --> AS
     CC --> CR
+    ColC --> CSR
 ```
 
 ## Потоки данных
@@ -141,9 +144,9 @@ sequenceDiagram
     HP->>B: Y.js update (CRDT merge)
     B->>HP: Y.js update (набор текста)
     HP->>A: Y.js update (CRDT merge)
-    HP->>HP: onStoreDocument() → disk snapshot
+    HP->>HP: onStoreDocument() → PUT /api/collab/{docName} → PostgreSQL
     Note over A,B: Курсоры видны в реальном времени
-    Note over HP: При restart → onLoadDocument() восстанавливает Y.js doc с диска
+    Note over HP: При restart → onLoadDocument() загружает Y.js doc из PostgreSQL через GET /api/collab/{docName}
 ```
 
 ### Вставка таблицы MWS

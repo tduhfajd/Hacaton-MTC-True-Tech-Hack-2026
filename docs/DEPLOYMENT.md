@@ -1,5 +1,10 @@
 # WikiLive — Инструкция по развёртыванию
 
+**Развёрнутый проект:** [https://mwstables.vadimevgrafov.ru](https://mwstables.vadimevgrafov.ru)
+
+> **Если `git clone` не удаётся** — скачайте репозиторий архивом:
+> [Скачать ZIP](https://git.truetecharena.ru/tta/true-tech-hack2026-wikilive/21/task-repo/-/archive/main/task-repo-main.zip), распакуйте и перейдите в папку `task-repo-main`.
+
 ## Требования
 
 - Docker 24+ и Docker Compose v2
@@ -10,7 +15,7 @@
 
 ```bash
 # 1. Клонировать репозиторий
-git clone <repo-url> && cd wikilive
+git clone git@git.truetecharena.ru:tta/true-tech-hack2026-wikilive/21/task-repo.git && cd task-repo
 
 # 2. Создать файл переменных окружения
 cp .env.example .env
@@ -50,7 +55,7 @@ docker compose up --build
 отдельный compose-файл:
 
 ```bash
-git clone <repo-url> && cd wikilive
+git clone git@git.truetecharena.ru:tta/true-tech-hack2026-wikilive/21/task-repo.git && cd task-repo
 cp .env.example .env
 docker compose -p wikilive -f docker-compose.server.yml up -d --build
 ```

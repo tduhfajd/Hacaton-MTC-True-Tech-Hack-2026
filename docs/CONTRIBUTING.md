@@ -22,6 +22,7 @@ src/main/java/com/wikilive/
 │   ├── TablesController.java    # BFF прокси к MWS Tables
 │   ├── AiController.java       # AI endpoints + SSE streaming
 │   ├── CommentController.java  # Комментарии
+│   ├── CollabController.java   # CRDT-состояние (GET/PUT/DELETE)
 │   └── SearchController.java   # Поиск
 ├── service/
 │   ├── PageService.java         # Бизнес-логика страниц, версий
@@ -32,7 +33,8 @@ src/main/java/com/wikilive/
 │   ├── WikiPage.java            # Страница
 │   ├── PageVersion.java         # Версия страницы
 │   ├── PageLink.java            # Связь (from → to)
-│   └── Comment.java             # Комментарий
+│   ├── Comment.java             # Комментарий
+│   └── CollabState.java         # Y.js CRDT-состояние
 ├── repo/                        # Spring Data JPA репозитории
 └── dto/                         # Request/Response DTOs
 ```
@@ -70,8 +72,10 @@ src/main/java/com/wikilive/
 └── lib/
     ├── draftStore.ts             # IndexedDB: drafts, cache, sync queue, conflict drafts
     ├── exportMarkdown.ts         # MD + PDF экспорт
+    ├── markdownToHtml.ts         # Markdown → HTML конвертер
     ├── textDiff.ts               # Visual word diff
-    └── collabIdentity.ts         # Имя + цвет пользователя
+    ├── collabIdentity.ts         # Имя + цвет пользователя
+    └── collabUrl.ts              # Формирование URL collab-сервера
 ```
 
 ## Конвенции
