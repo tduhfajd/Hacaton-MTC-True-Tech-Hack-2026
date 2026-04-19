@@ -446,7 +446,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 **Артефакты:** `frontend/src/pages/RootLanding.tsx` (new), `frontend/src/components/onboarding/OnboardingTour.tsx` (new), `frontend/src/App.tsx` (patch: routes + tour integration), `frontend/src/components/identity/IdentityModal.tsx` (patch: reset-ссылка), `frontend/src/components/sidebar/Sidebar.tsx` и `frontend/src/pages/PageEditorView.tsx` (patch: `data-tour` маркеры), `frontend/src/components/SearchPalette.tsx` (patch: navigate → `/pages`), TC-062.
 
-### D5 — Demo-prep sweep & resilience audit ⬜
+### D5 — Demo-prep sweep & resilience audit 🟡 (d5-1 ✅, d5-2 ✅, d5-3 ✅, d5-4 pending)
 
 **Идея:** после D1-D4 проходимся по всему демо-флоу как жюри, чиним всё найденное, и отдельно проверяем деградацию при плохой сети / отвалившемся AI / недоступном MWS Tables.
 
@@ -463,6 +463,18 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 4. **Final QA pass** на seed-стенде — если найдены баги, чинятся атомарными коммитами.
 
 **Артефакты:** `docs/DEMO-SCRIPT.md` (тайминг + script), `docs/RESILIENCE-AUDIT.md` (результаты аудита + screenshots баннеров), PR с docs sync.
+
+**D5-1 лог (done):** `docs/DEMO-SCRIPT.md` — полный 5-минутный сценарий с pre-flight checklist, реальными замерами latency (`digest` 4.2/4.8s warm/cold, `fact-check` 14.2/23.6s, `extract-tasks` 5.3/6.3s), click-before-narrate стратегией для fact-check (маскируем 15-20s cold-path), сценоделением с safe-paths. `docs/perf/extract-tasks-fallback.md` — safety-net prose для Scene 3 при деградации LLM до пустого ответа. Выровнены номера: landing binding показывает `Активных: 15 / Закрыто: 10 / Всего: 25`; fact-check AI реально ловит 1 clear mismatch + 7 verified claims (а не 3-5 как в драфте) — нарратив переписан, акцент на «AI не галлюцинирует». Frontend URL исправлен с `:5173` на `:3000` (nginx-прокси).
+
+**D5-2 лог (done):** `docs/RESILIENCE-AUDIT.md` — матрица deg-путей × подсистем (AI off / MWS Tables off / slow network × редактор / autosave / collab / embeds / live bindings / 4 AI-фичи). Для каждого режима: контракт backend'а (`ok:false + error` inline vs 503 для non-chatty endpoints), evidence из unit-тестов (`disabledAiReturnsOkFalse`, `tablesProxyFailurePropagatesAsOkFalse`, `unknownTableIdFailsCleanly`, forgiving parser tests), живые curl-пробы с bogus tableId (`dst_BOGUS` → `200 + ok:false + "таблица не найдена"`), команды симуляции (`MWS_GPT_API_KEY='' docker compose up -d --force-recreate backend` + предупреждение пересобирать warmup). Отдельно зафиксированы известные ограничения (нет circuit-breaker на MWS GPT, нет catalog caching, `maxTokens=2000` лимит fact-check, offline queue ≠ offline-first) — чтобы жюри не поймало на overclaim. Pre-demo 30-секундный sanity-check задокументирован отдельным блоком.
+
+**D5-3 лог (done):** Docs sync по новым фичам фазы B/C/D:
+- `docs/FEATURES.md` — добавлены секции **B1 Live bindings** (inline TipTap-атом + batch-evaluator + client coalesce 50 мс + ADR-012), **B2 Ask-table** (two-step LLM → JSON query → in-memory filter + ADR-013), **B3 Extract-tasks** (двухфазный wizard + batch insert + `extractedTask` mark + ADR-014), **C1 Fact-check** (compact snapshot + forgiving parser + ProseMirror decorations + ADR-015/017), **C2 Presence** (cellFocus в Y.js awareness + `CollabPresence` extension + ADR-019), **D2 Daily Digest** (`changed/needsAttention/recommendations` + `salvageArrays` + ADR-018), **D4 Landing + onboarding tour** (seed-redirect + 4-step tour + localStorage flag).
+- `README.md` — расширен ADR-список с 10 до 19 записей: добавлены ADR-011 (CRDT snapshot bytea fix), ADR-012..019 (все фазы B/C/D). Обновлены цифры тестирования: backend 3 → **106 тестов в 11 классах** (покрывают happy path + forgiving parser + все deg-пути), frontend 29 → **78 тестов в 7 файлах** (добавлены `collabIdentity`, `collabStatus` state-machine, `bindingQuery` парсер).
+- `docs/USE-CASE-INVENTORY.md` — добавлены 7 новых подсекций (3.5.1–3.5.7): **Live bindings** (`UC-BND-01..07`), **Ask-table** (`UC-ASK-01..05`), **Extract-tasks** (`UC-EXT-01..06`), **Fact-check** (`UC-FC-01..05`), **Daily Digest** (`UC-DIG-01..04`), **Cell presence** (`UC-PRS-01..04`), **Onboarding/landing** (`UC-OB-01..04`). Также расширена секция 3.5 AI-сценариев: `UC-AI-12` (toast при отключённом AI), `UC-AI-13` (inline `ok:false` в sidebar-панелях). Высокоприоритетные — в секции 4 (High-Impact must-run).
+- Всё lint-clean. Никаких кодовых правок в этом шаге — только документация, коммиты будут сгруппированы вместе с D5-4 fixes.
+
+**Артефакты D5-3:** `docs/FEATURES.md` (+7 секций, ~110 строк), `README.md` (+9 ADR, обновлены цифры тестов), `docs/USE-CASE-INVENTORY.md` (+7 секций, +37 новых UC, расширен High-Impact список), `docs/FINALS-PLAN.md` (этот лог).
 
 ### D6 — Presentation deck ⬜
 

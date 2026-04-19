@@ -235,6 +235,95 @@ Boundary semantics:
 
 Сохраняет факты, смысл и язык оригинала. Не добавляет фейковых деталей. Работает на русском и английском.
 
+### B1: Live data bindings — живые значения из таблиц в тексте
+
+**Сценарий:** Пользователь набирает `/binding` → мастер выбирает таблицу, агрегат (`count` / `sum` / `avg` / `min` / `max`) и поле, опционально — WHERE-условие → в текст вставляется inline-pill `{{table:dstXXX.count(id) where Статус='В работе'}}`, которая каждые 30 секунд пересчитывается и отображает свежее число.
+
+**Реализация:**
+- `LiveBinding` (TipTap inline-атом) — хранит `tableId` + `query` в атрибутах ноды, не парсит текст при рендере
+- `BindingWizardModal` — выбор таблицы → агрегата → поля → условий фильтра
+- `BindingNodeView` — показывает загрузку / значение / error-state
+- `POST /api/bindings/evaluate` (batch) — бэкенд коалесит все биндинги страницы в один запрос, внутри — TTL-кеш 10 сек поверх `TablesProxyService`
+- Клиент делает client-side coalesce с debounce 50 мс — N биндингов на странице превращаются в один HTTP-запрос
+- Poll-интервал 30 сек + пересчёт на `visibilitychange` (возврат в таб)
+- `TableFilterUtil` — shared с `/ask-table` фильтратор (ADR-013) для одинаковой семантики `WHERE` в binding и ask
+
+**Архитектурное решение (ADR-012):** Inline-атом с декларативной грамматикой + batch-evaluator с TTL-кешем вместо server-side template-rendering или отдельного fetch на каждую pill. Токены не утекают на фронт, все биндинги одной таблицы — один upstream-call в MWS.
+
+### B2: AI: ask from table — естественный вопрос к таблице
+
+**Сценарий:** Пользователь набирает `/ai ask-table` → вводит вопрос на русском, например «Сколько задач в работе у Петрова?» → AI выбирает таблицу из каталога, строит structured query, бэкенд фильтрует in-memory и возвращает массив записей → ответ вставляется как markdown-блок (или саммари, если запрошено).
+
+**Реализация:**
+- `AskTableService` — two-step LLM pipeline: (1) `pickTable` выбирает `tableId` по каталогу, (2) `generateQuery` строит `{"filter":{"clauses":[…]}, "sort":…, "limit":…}`
+- Валидация полей и операторов по схеме таблицы — неизвестное поле → `200 OK + ok:false + error`, а не `500`
+- Shared `TableFilterUtil` с ADR-012 — ровно тот же JSON-формат фильтра
+- `AskTablePanel` в sidebar — поле ввода, список результатов, кнопка «Вставить в документ»
+- `POST /api/ai/ask` контракт: `{question, tableId?}` → `{ok, tableId, rows, summary?, error?}`
+
+**Архитектурное решение (ADR-013):** LLM выдаёт **structured JSON-query**, а не SQL или function-call с инструментами write/delete. AI никогда не выполняет произвольный код и ничего не пишет в Tables — risk-surface = только чтение. Two-step (pick + generate) дешевле одного большого промпта со всеми схемами.
+
+### B3: AI: extract-tasks — извлечение задач в MWS Tables (двухфазный wizard)
+
+**Сценарий:** Пользователь выделяет список дел в документе → `/ai extract-tasks` → AI предлагает черновик задач (title, assignee, dueDate, priority), пользователь правит поля и галочки «создавать / нет» → по подтверждению backend делает `POST /api/tables/{id}/rows/batch` → source-text в документе получает inline-маркер `extractedTask` с `recordId` для трассировки «текст → запись».
+
+**Реализация:**
+- `ExtractTasksService` — LLM отдаёт JSON-черновик, `FieldResolver` маппит LLM-поля на поля таблицы по словарю синонимов (`title` ↔ `Задача/Title/Name/Задание`, `assignee` ↔ `Исполнитель/Owner/Responsible`, `due` ↔ `Дедлайн/Due date/Deadline`)
+- `ExtractTasksPanel` — wizard-модалка: черновики → правка → чекбоксы → batch commit
+- `POST /api/tables/{id}/rows/batch` — один upstream-call в MWS Tables (или mock)
+- `extractedTask` TipTap-mark с `recordId` — добавляется после успешного batch, позволяет кликом перейти к созданной записи
+
+**Архитектурное решение (ADR-014):** Запись в MWS Tables — destructive side-effect, поэтому LLM-вывод обязательно показывается как черновик с возможностью правки до коммита. Field-resolver с синонимами позволяет запускать `/extract-tasks` на любой таблице без ручной настройки.
+
+### C1: Fact-check — поиск противоречий между документом и таблицами
+
+**Сценарий:** Пользователь нажимает кнопку «Fact-check» в sidebar → AI сверяет claims в prose с состоянием embedded-таблиц на странице → спорные фрагменты подсвечиваются inline, в sidebar появляется список issues с предложенным исправлением. Нажатие на issue скроллит к месту в документе.
+
+**Реализация:**
+- `FactCheckService` — собирает **compact snapshot** (≤5 таблиц × ≤50 записей, pageText ≤6 КБ), даёт LLM строгий prompt («claim = дословная подстрока prose», «только проверяемые числа/даты/имена»)
+- `AI_MAX_TOKENS=2000` + `MAX_ISSUES=30` — бюджет подобран эмпирически под 25-задачный snapshot
+- `salvageIssuesArray` — forgiving stream-parser: при обрыве JSON потоково собирает уже полностью сериализованные issue-объекты из массива
+- `FactCheckPanel` в sidebar — список issues с severity, ссылкой в документ, suggested fix
+- Подсветка в редакторе — **ProseMirror DecorationSet** (через TipTap-plugin), а не mark: decoration не сериализуется в сохранённый JSON и авто-маппится через `tr.mapping` при любых правках prose
+- Контракт: все deg-пути (AI off, нет таблиц, unknown tableId, invalid JSON) → `200 OK + ok:false + error` — не 500
+
+**Архитектурное решение (ADR-015 / ADR-017):** Fact-check — эфемерная валидация (результат зависит от текущего состояния текста и таблиц одновременно). Хранить его в документе или БД = почти сразу stale. `max_tokens=2000` + forgiving parser делает фичу устойчивой к обрыву JSON на 25+ задачах.
+
+### C2: Presence в embedded tables — видно, кто редактирует ячейку
+
+**Сценарий:** Два пользователя открывают страницу с одной и той же встроенной таблицей → один кликает в ячейку → второй видит у этой ячейки цветной border (цвета автора) + dot-аватар с инициалом в углу → hover на dot показывает tooltip «{name} редактирует эту ячейку».
+
+**Реализация:**
+- Y.js awareness расширен ключом `cellFocus:{tableId, recordId, fieldId}` — добавляется при focus ячейки, удаляется при blur/unmount
+- TipTap-extension `CollabPresence` — хранит `HocuspocusProvider` и `CollabUser` в `editor.storage.collabPresence`, экспонирует снапшот peer-ов через observer
+- `EmbeddedTableView` подписывается на `collabPresence.subscribe`, читает `peerFocusByCell` и рендерит border + dot-аватар
+- Peer-овый фокус — `inset box-shadow` цвета автора + абсолютно позиционированный dot с первой буквой ника + tooltip
+
+**Архитектурное решение (ADR-019):** C2-lite поверх awareness вместо полного CRDT-слияния ячеек. Полный C2 поверх MWS Tables требует обратной синхронизации и ломает идемпотентный seed (ADR-016). Awareness уже передаёт cursor + user — добавить `cellFocus` стоит 0 сетевой инфраструктуры и 0 миграций, при этом закрывает 90% демо-ценности «видно живую командную работу».
+
+### D2: AI: Daily Digest — три секции обзора по таблицам
+
+**Сценарий:** На странице-дашборде пользователь нажимает ⚡ в sidebar → AI формирует три коротких списка: **«Что изменилось»** (недавние изменения в таблицах), **«Требует внимания»** (просроченные / high-priority / blockers), **«Рекомендации»** (action items) → пользователь одним кликом вставляет дайджест в документ как структурированный блок (h2 + три h3 + `bulletList`).
+
+**Реализация:**
+- `DigestService` — snapshot через shared `TableSnapshotUtil` (вытащен рефакторингом из `FactCheckService`)
+- LLM-контракт: JSON-объект с тремя массивами `{changed, needsAttention, recommendations}`, `max_tokens=2200`
+- `salvageArrays` — generalised forgiving parser: обрыв в одном массиве не убивает два других
+- `DigestPanel` в sidebar — три секции, кнопка «Вставить в документ»
+- Вставка через `ed.chain().insertContent(nodes)` как полноценный TipTap-фрагмент, а не raw HTML
+
+**Архитектурное решение (ADR-018):** Дайджест — эфемерный сервис «открыл страницу → ⚡ → три списка → вставил и правь». Кэшировать его надолго нельзя (данные живые), а тащить отдельную БД-инфраструктуру (embeddings / diff-over-time) для хакатон-demo избыточно.
+
+### D4: Первое впечатление — seed landing + onboarding tour
+
+**Сценарий:** Пользователь заходит на `/` впервые → автоматический redirect на seed-страницу «WikiLive — демо-стенд» → стартует 4-шаговый onboarding tour: (1) структура страницы, (2) slash-menu, (3) AI panel, (4) live bindings. Флаг «прошёл онбординг» хранится в `localStorage`, сброс — в `ProfilePanel`.
+
+**Реализация:**
+- `App` делает `Navigate` на seed-pageId при первом открытии корня
+- `OnboardingTour.tsx` — 4 шага с подсветкой target-элементов, кнопки «Далее» / «Пропустить»
+- `localStorage` flag `wikilive:onboarding:done`
+- Кнопка «Перезапустить онбординг» в `ProfilePanel`
+
 ### X8: Экспорт
 
 - **Markdown:** Copy to clipboard + Download .md

@@ -125,6 +125,78 @@
 | `UC-AI-09` | Получить streaming-ответ AI | Editor | Видеть результат посимвольно, не дожидаясь полного completion | P1 |
 | `UC-AI-10` | Вставить AI-результат в документ | Editor | Преобразовать AI output в контент страницы | P1 |
 | `UC-AI-11` | Закрыть AI panel без вставки | Editor | Отменить использование AI-результата | P2 |
+| `UC-AI-12` | Увидеть toast «AI отключён», если `MWS_GPT_API_KEY` пуст | Editor | Понять, почему AI-действия не работают | P1 |
+| `UC-AI-13` | Увидеть inline `ok:false` ошибку в sidebar-панели AI (digest / fact-check / extract-tasks / ask-table) | Editor | Получить читаемую ошибку без падения UI | P1 |
+
+### 3.5.1 Live bindings (B1)
+
+| ID | Use Case | Primary Actor | Цель актора | Priority |
+|---|---|---|---|---|
+| `UC-BND-01` | Открыть binding-wizard через slash-menu `/binding` | Editor | Вставить живое значение в текст | P1 |
+| `UC-BND-02` | Выбрать таблицу и агрегат (`count/sum/avg/min/max`) | Editor | Построить простой aggregate над живыми данными | P1 |
+| `UC-BND-03` | Добавить WHERE-условие в binding | Editor | Сузить набор записей для агрегата | P1 |
+| `UC-BND-04` | Увидеть пересчёт binding'а каждые 30 сек | Editor | Получить свежие значения без ручного refresh | P1 |
+| `UC-BND-05` | Пересчитать binding при возврате фокуса во вкладку | Editor | Получить свежие данные сразу после переключения табов | P2 |
+| `UC-BND-06` | Вставить несколько biding'ов на одной странице | Editor | Комбинировать несколько метрик в одном документе | P2 |
+| `UC-BND-07` | Получить inline-ошибку у pill, если таблица удалена или поле переименовано | Editor | Понять, что binding сломался, без падения страницы | P1 |
+
+### 3.5.2 AI: Ask-table (B2)
+
+| ID | Use Case | Primary Actor | Цель актора | Priority |
+|---|---|---|---|---|
+| `UC-ASK-01` | Открыть `AskTablePanel` в sidebar | Editor | Задать вопрос к таблице на естественном языке | P1 |
+| `UC-ASK-02` | Задать вопрос без явной таблицы — AI сам выбирает из каталога | Editor | Получить ответ без ручного выбора таблицы | P1 |
+| `UC-ASK-03` | Задать вопрос с явно выбранной таблицей | Editor | Сузить контекст и повысить точность | P1 |
+| `UC-ASK-04` | Вставить результат `/ask-table` в документ | Editor | Зафиксировать ответ в wiki | P1 |
+| `UC-ASK-05` | Получить `ok:false` при неизвестном поле в запросе LLM | Editor | Увидеть читаемую ошибку вместо `500` | P1 |
+
+### 3.5.3 AI: Extract-tasks (B3)
+
+| ID | Use Case | Primary Actor | Цель актора | Priority |
+|---|---|---|---|---|
+| `UC-EXT-01` | Выделить список дел и запустить `/ai extract-tasks` | Editor | Получить черновик задач для MWS Tables | P1 |
+| `UC-EXT-02` | Отредактировать title/assignee/dueDate предложенной задачи перед коммитом | Editor | Подправить LLM-черновик до записи в MWS | P1 |
+| `UC-EXT-03` | Снять галочку «создавать» у отдельной задачи | Editor | Исключить лишнюю задачу из batch-commit'а | P1 |
+| `UC-EXT-04` | Закоммитить batch задач в MWS Tables | Editor | Создать записи одним upstream-call'ом | P0 |
+| `UC-EXT-05` | Увидеть inline-mark `extractedTask` на source-тексте после коммита | Editor | Понять, какие фрагменты уже стали записями | P1 |
+| `UC-EXT-06` | Перейти из inline-mark к созданной записи в MWS Tables | Editor | Быстро дойти до реального тикета | P2 |
+
+### 3.5.4 AI: Fact-check (C1)
+
+| ID | Use Case | Primary Actor | Цель актора | Priority |
+|---|---|---|---|---|
+| `UC-FC-01` | Запустить fact-check из sidebar-панели | Reviewer | Найти противоречия между prose и таблицами | P0 |
+| `UC-FC-02` | Увидеть inline-подсветку проблемных фрагментов в документе | Reviewer | Быстро понять, что именно оспорено | P1 |
+| `UC-FC-03` | Перейти к issue из sidebar-списка и увидеть суggested fix | Reviewer | Исправить оспорённый факт | P1 |
+| `UC-FC-04` | Fact-check на документе без таблиц — `ok:false + "нет таблиц"` | Reviewer | Получить читаемую ошибку вместо пустого результата | P1 |
+| `UC-FC-05` | Fact-check с 25+ задачами — обрыв JSON не теряет валидные findings | Reviewer | Получить частичный результат вместо полного падения | P1 |
+
+### 3.5.5 AI: Daily Digest (D2)
+
+| ID | Use Case | Primary Actor | Цель актора | Priority |
+|---|---|---|---|---|
+| `UC-DIG-01` | Открыть DigestPanel и запросить дайджест | Editor | Получить структурированный обзор по таблицам страницы | P1 |
+| `UC-DIG-02` | Увидеть три секции: «Что изменилось», «Требует внимания», «Рекомендации» | Editor | Понять overall-состояние задач одним взглядом | P1 |
+| `UC-DIG-03` | Вставить дайджест в документ как TipTap-блок (h2 + h3 + bulletList) | Editor | Сохранить snapshot в страницу | P1 |
+| `UC-DIG-04` | Digest при пустой таблице — `ok:false` с понятным сообщением | Editor | Не получить молчаливо пустой блок | P2 |
+
+### 3.5.6 Presence в embedded tables (C2)
+
+| ID | Use Case | Primary Actor | Цель актора | Priority |
+|---|---|---|---|---|
+| `UC-PRS-01` | Увидеть border цвета peer'а вокруг ячейки, которую он редактирует | Collaborator | Не затирать чужую правку ячейки | P1 |
+| `UC-PRS-02` | Увидеть dot-аватар с инициалом peer'а в углу ячейки | Collaborator | Понять, кто именно редактирует | P1 |
+| `UC-PRS-03` | Увидеть tooltip «{name} редактирует эту ячейку» на hover dot'а | Collaborator | Получить подтверждение identity без догадки | P2 |
+| `UC-PRS-04` | Увидеть, как border исчезает при blur/unmount peer'а | Collaborator | Понять, что ячейка снова свободна | P2 |
+
+### 3.5.7 Onboarding и landing (D4)
+
+| ID | Use Case | Primary Actor | Цель актора | Priority |
+|---|---|---|---|---|
+| `UC-OB-01` | Первое открытие `/` перекидывает на seed-страницу | Editor | Сразу увидеть богатый демо-контент | P1 |
+| `UC-OB-02` | Пройти 4-шаговый onboarding tour | Editor | Узнать ключевые фичи при первом запуске | P1 |
+| `UC-OB-03` | Пропустить onboarding — флаг сохраняется в `localStorage` | Editor | Не повторять тур при каждом открытии | P2 |
+| `UC-OB-04` | Перезапустить onboarding из `ProfilePanel` | Editor | Показать фичи коллеге или освежить контекст | P2 |
 
 ### 3.6 Комментарии, версии и экспорт
 
@@ -165,12 +237,19 @@
 
 - `UC-PG-03`, `UC-PG-08`, `UC-PG-09`, `UC-PG-11`
 - `UC-TBL-01`, `UC-TBL-02`, `UC-TBL-03`, `UC-TBL-08`
-- `UC-AI-08`, `UC-AI-09`, `UC-AI-10`
+- `UC-AI-08`, `UC-AI-09`, `UC-AI-10`, `UC-AI-12`, `UC-AI-13`
+- `UC-BND-01`, `UC-BND-04`
+- `UC-ASK-02`, `UC-ASK-04`
+- `UC-EXT-04`, `UC-EXT-05`
+- `UC-FC-01`, `UC-FC-03`
+- `UC-DIG-01`, `UC-DIG-03`
+- `UC-PRS-01`
 - `UC-CM-02`, `UC-CM-04`
 - `UC-VR-01`, `UC-VR-02`, `UC-VR-04`
 - `UC-NAV-01`, `UC-NAV-06`, `UC-NAV-08`
 - `UC-RL-02`, `UC-RL-03`, `UC-RL-04`, `UC-RL-05`
 - `UC-RL-08`, `UC-RL-09`
+- `UC-OB-01`, `UC-OB-02`
 
 ## 5. Границы и допущения
 

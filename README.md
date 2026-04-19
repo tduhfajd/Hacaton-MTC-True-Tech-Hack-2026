@@ -562,6 +562,15 @@ wikilive/
 | ADR-008 | Без аутентификации (локальный режим) | Проект запускается локально — один инстанс на пользователя. При серверном деплое — верификация через персональный MWS API-токен ([план](./docs/architecture.md#аутентификация-и-идентификация-пользователей)) |
 | ADR-009 | PostgreSQL как единый SSOT | Y.js CRDT-состояние хранится в БД (`collab_states`), а не в файлах на диске. Collab-сервер загружает/сохраняет через REST API бэкенда. Устраняет архитектурный шов «двойного хранилища» и гарантирует консистентность при `restoreVersion` |
 | ADR-010 | AI = инструмент, не чат-бот | Системные промпты запрещают диалоговое поведение. Пользователь уточняет результат через multi-turn follow-up в AiPanel, а не через «разговор с AI» |
+| ADR-011 | CRDT snapshot = `byte[]` + `BYTEA`, `/collab/health` с пассивным мониторингом | `@Lob byte[]` в Hibernate 6 на Postgres биндится как OID и ломает save Y.js-снапшота (`SQLState 42804`). Plain `byte[]` на `bytea`-колонке фиксирует проблему, `/collab/health` поднимает warning-баннер при 3 подряд failed stores — деградация видна, не глотается тихо |
+| ADR-012 | Live bindings: inline TipTap-атом + batch evaluate с TTL-кешем + client coalesce 50 мс | Синтаксис `{{table:id.agg(field) where filter}}` хранится в атрибутах ноды, значение считается на backend, токены не утекают. Client coalesce 50 мс схлопывает N биндингов в один HTTP-запрос; backend TTL 10 сек склеивает биндинги одной таблицы в один upstream-call к MWS |
+| ADR-013 | `/ask-table` = LLM → структурированный JSON-query → in-memory фильтр | AI выдаёт `{filter, sort, limit}`, backend валидирует поля и операторы по схеме таблицы, неизвестное поле → `ok:false`, никакого SQL из LLM и никаких destructive-side-effects. Shared `TableFilterUtil` с ADR-012 — одинаковая семантика в `{{binding}}` и `/ask` |
+| ADR-014 | `/extract-tasks` = двухфазный wizard + batch insert + `extractedTask` mark | LLM → suggestion list → review пользователем → `POST /api/tables/{id}/rows/batch`; source-text в документе помечается inline-маркой с `recordId` для трассировки «текст → запись» без отдельной БД-таблицы |
+| ADR-015 | `/fact-check` = LLM-линтер поверх снапшота таблиц + ProseMirror decorations | Compact snapshot (≤5 таблиц × ≤50 записей, ≤6 КБ prose), строгий prompt «claim = дословная подстрока», подсветка через **DecorationSet**, а не mark — не сериализуется в контент и авто-маппится через `tr.mapping` при правках |
+| ADR-016 | Demo seed = идемпотентный Node-скрипт через публичные API | `tools/seed-demo/seed.mjs` восстанавливает стенд за ≤30 сек после репетиции. Discovery datasheet'ов по имени, batch-clean + batch-insert по 10 записей, placeholders `__TASKS_ID__` в TipTap-документе. MWS Tables Fusion v1 не умеет удалять datasheet'ы — чистим записи, а не таблицы |
+| ADR-017 | Fact-check JSON resilience = `max_tokens=2000` + forgiving stream-parser | `AiService.chatJson(…, maxTokens)` с override'ом бюджета + `parseJsonForgiving` в `FactCheckService`: при обрыве JSON потоково собирает уже полностью сериализованные issue-объекты из `"issues":[…`. Обрезанный 7-й issue не убивает 6 валидных findings |
+| ADR-018 | Daily Digest = `/api/ai/digest` с трёхсекционным контрактом + salvageArrays | `changed / needsAttention / recommendations` как три параллельных массива, snapshot через shared `TableSnapshotUtil`, forgiving parser тот же паттерн, что ADR-017, но обобщён: обрыв в одном массиве не убивает два других. Вставка в документ как TipTap-блок (h2 + h3 + bulletList) |
+| ADR-019 | C2-lite presence через Y.js awareness + TipTap-extension `CollabPresence` | `cellFocus:{tableId,recordId,fieldId}` в awareness state; `editor.storage.collabPresence` держит provider + user, NodeView читает снапшот без prop-drilling. Peer-овый фокус рендерится как `inset box-shadow` цвета автора + dot-аватар + tooltip — 0 сетевой инфраструктуры, 0 миграций |
 
 ---
 
@@ -569,8 +578,8 @@ wikilive/
 
 | Уровень | Инструмент | Тестов | Что покрыто |
 |---------|-----------|--------|-------------|
-| Backend unit | JUnit 5 + Mockito | 3 | PageService (CRUD, restore, optimistic lock) |
-| Frontend unit | Vitest + Testing Library | 29 | textDiff, exportMarkdown, collabUrl, API client (fetch mock, 409 conflict, SSE fallback) |
+| Backend unit | JUnit 5 + Mockito | 106 (в 11 классах) | PageService (CRUD, restore, optimistic lock), BindingEvaluationService, AskTableService, ExtractTasksService, FactCheckService, DigestService, TablesProxyService, CollabController, ShareService. AI-сервисы покрывают happy path + forgiving JSON parser + все deg-пути (`ok:false` контракт) |
+| Frontend unit | Vitest + Testing Library | 78 (в 7 файлах) | textDiff, exportMarkdown, collabUrl, collabIdentity, collabStatus state-machine, bindingQuery парсер/стрингификатор, API client (fetch mock, 409 conflict, SSE fallback) |
 
 ### Frontend-тесты (Vitest)
 
