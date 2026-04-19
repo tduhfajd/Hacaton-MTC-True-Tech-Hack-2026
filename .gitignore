@@ -16,6 +16,8 @@ docs/design-review-wikilive-2026-04-12.md
 docs/plan-design-review-wikilive.md
 docs/qa-only-report-wikilive.md
 .gstack/
+.playwright-mcp/
+share-*.png
 docs/ENG-REVIEW-HACKATHON.md
 docs/presentation.html
 docs/WikiLive-Presentation.pdf

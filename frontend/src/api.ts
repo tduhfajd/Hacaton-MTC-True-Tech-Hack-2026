@@ -269,6 +269,82 @@ export async function deleteComment(pageId: string, commentId: string): Promise<
   if (!r.ok) throw new Error(await r.text());
 }
 
+/* ---- Share links ---- */
+
+export type ShareLink = {
+  id: string;
+  pageId: string;
+  token: string;
+  name: string | null;
+  createdBy: string | null;
+  createdAt: string;
+  expiresAt: string | null;
+  revokedAt: string | null;
+  active: boolean;
+};
+
+export type SharedPagePublic = {
+  pageId: string;
+  title: string;
+  icon: string | null;
+  coverType: string | null;
+  coverValue: string | null;
+  content: string;
+  revision: number;
+  updatedAt: string;
+  sharedBy: string | null;
+  shareName: string | null;
+  sharedAt: string;
+  expiresAt: string | null;
+};
+
+export async function listShareLinks(pageId: string): Promise<ShareLink[]> {
+  const r = await fetch(`${base}/api/pages/${encodeURIComponent(pageId)}/shares`);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+export async function createShareLink(
+  pageId: string,
+  body: { name?: string; createdBy?: string; expiresAt?: string | null },
+): Promise<ShareLink> {
+  const r = await fetch(`${base}/api/pages/${encodeURIComponent(pageId)}/shares`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+export async function revokeShareLink(pageId: string, token: string): Promise<void> {
+  const r = await fetch(
+    `${base}/api/pages/${encodeURIComponent(pageId)}/shares/${encodeURIComponent(token)}`,
+    { method: "DELETE" },
+  );
+  if (!r.ok) throw new Error(await r.text());
+}
+
+/**
+ * Anonymous resolver for the public viewer.
+ *
+ * - 404 → token never existed or page was deleted
+ * - 410 → link exists but is revoked or expired (Gone)
+ */
+export type SharedResolveResult =
+  | { ok: true; page: SharedPagePublic }
+  | { ok: false; status: 404 | 410; message: string };
+
+export async function resolveShareToken(token: string): Promise<SharedResolveResult> {
+  const r = await fetch(`${base}/api/share/${encodeURIComponent(token)}`);
+  if (r.ok) return { ok: true, page: (await r.json()) as SharedPagePublic };
+  if (r.status === 404 || r.status === 410) {
+    const message = await r.text().catch(() => "");
+    return { ok: false, status: r.status, message };
+  }
+  throw new Error(await r.text());
+}
+
 /* ---- Search ---- */
 
 export async function searchPages(q: string): Promise<PageSummary[]> {

@@ -367,6 +367,9 @@ WikiLive решает проблему разрозненных корпорат
 | X10 | Обложка | Gradient cover + emoji icon picker |
 | X11 | @Mentions | TipTap Mention extension, autocomplete по страницам |
 | — | Callout-блоки | 4 типа (info, warning, success, error) через slash-menu |
+| — | Иерархия страниц | Parent/sortIndex, native HTML5 DnD в сайдбаре, breadcrumbs, быстрое добавление подстраницы |
+| — | Identity layer | Ник, цвет и эмодзи-аватар курсора/автора; onboarding и панель профиля в сайдбаре |
+| — | Публичные ссылки | `/share/{token}` — read-only просмотр без логина, опциональный TTL, ручной revoke |
 
 Полный список с описанием реализации: [docs/FEATURES.md](./docs/FEATURES.md)
 
@@ -465,6 +468,16 @@ POST   /api/ai/stream                      — SSE streaming для AI-опер�
 GET    /api/collab/{docName}               — загрузить CRDT-состояние (binary)
 PUT    /api/collab/{docName}               — сохранить CRDT-состояние (binary)
 DELETE /api/collab/{docName}               — удалить (при delete/restore страницы)
+
+# Иерархия страниц
+GET    /api/pages/tree                     — дерево страниц (parentId + sortIndex)
+POST   /api/pages/{id}/move                — переместить страницу в дереве
+
+# Публичные ссылки (Share)
+POST   /api/pages/{id}/shares              — создать публичную ссылку
+GET    /api/pages/{id}/shares              — список ссылок страницы
+DELETE /api/pages/{id}/shares/{token}      — отозвать ссылку
+GET    /api/share/{token}                  — публичный read-only доступ (без auth)
 
 # Поиск
 GET    /api/search?q=...                   — полнотекстовый поиск

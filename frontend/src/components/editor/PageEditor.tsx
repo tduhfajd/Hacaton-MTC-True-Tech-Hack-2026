@@ -40,6 +40,7 @@ import { WikiLinkBracketSuggestion } from "./extensions/wikiLinkBracketSuggestio
 import { WikiLiveKeymap } from "./extensions/wikiLiveKeymap";
 import { EditorBubbleMenu } from "./EditorBubbleMenu";
 import { KeyboardShortcutsModal } from "./KeyboardShortcutsModal";
+import { ShareModal } from "../share/ShareModal";
 import { AiPanel } from "./AiPanel";
 import Mention from "@tiptap/extension-mention";
 import { mentionSuggestion } from "./extensions/mentionSuggestion";
@@ -83,6 +84,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [pageLinkPickerOpen, setPageLinkPickerOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
+  const [shareOpen, setShareOpen] = useState(false);
   const [online, setOnline] = useState(() => navigator.onLine);
   const [pendingDraft, setPendingDraft] = useState<PageDraft | null>(null);
   const [aiAction, setAiAction] = useState<{ action: AiAction; text: string } | null>(null);
@@ -737,6 +739,13 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   return (
     <div>
       <KeyboardShortcutsModal open={helpOpen} onClose={() => setHelpOpen(false)} />
+      {shareOpen && (
+        <ShareModal
+          pageId={page.id}
+          pageTitle={title}
+          onClose={() => setShareOpen(false)}
+        />
+      )}
       <TablePickerModal open={tablePickerOpen} onClose={() => setTablePickerOpen(false)} onPick={onTablePicked} />
       <PagePickerModal
         open={pageLinkPickerOpen}
@@ -848,6 +857,16 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         <button type="button" className="wl-btn wl-btn-ghost" onClick={() => exportPdf(titleRef.current)} style={{ fontSize: 11 }} title="PDF">↓ PDF</button>
 
         <button type="button" className="wl-btn wl-btn-ghost" onClick={() => setHelpOpen(true)} style={{ fontSize: 11 }} title="Горячие клавиши">⌨</button>
+
+        <button
+          type="button"
+          className="wl-btn wl-btn-ghost"
+          onClick={() => setShareOpen(true)}
+          style={{ fontSize: 11 }}
+          title="Публичная ссылка (только чтение)"
+        >
+          🔗 Поделиться
+        </button>
 
         <button
           type="button"

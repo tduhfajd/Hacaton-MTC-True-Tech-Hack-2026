@@ -20,7 +20,8 @@ const DISPLAY_MODES: Array<{ id: DisplayMode; label: string; icon: string }> = [
   { id: "Calendar", label: "Календарь", icon: "📅" },
 ];
 
-export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
+export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewProps) {
+  const isEditable = editor?.isEditable ?? true;
   const tableId = node.attrs.tableId ?? "";
   const viewId = node.attrs.viewId ?? null;
   const sourceViewType: string = node.attrs.viewType ?? "Grid";
@@ -158,6 +159,7 @@ export function EmbeddedTableView({ node, updateAttributes }: NodeViewProps) {
   }
 
   function startEdit(rowIdx: number, col: string) {
+    if (!isEditable) return;
     const rec = displayRecords[rowIdx];
     setEditCell({ row: rowIdx, col });
     setEditValue(rec ? String(rec.fields[col] ?? "") : "");
