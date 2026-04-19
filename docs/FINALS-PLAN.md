@@ -227,7 +227,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 ---
 
-## Phase 3 — Breakthrough #2: Natural-language /ask (B2) ⬜
+## Phase 3 — Breakthrough #2: Natural-language /ask (B2) ✅
 
 **Идея:** `/ask` в тексте — пользователь пишет на естественном языке «Покажи задачи Alice со сроком в этой неделе». MWS GPT переводит запрос в структурированный фильтр, backend исполняет через MWS Tables API, встроенная таблица показывает результат (как view с фильтром).
 
@@ -250,6 +250,13 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 **Критерий готовности:** 3 разных NL-запроса → получаем 3 разные корректно отфильтрованные таблицы.
 
 **Checkpoint 3:** демонстрируем, ловим edge case «а если LLM не вернул валидный JSON?» — фиксим graceful fallback.
+
+**Результат реализации:**
+- Backend: `AskTableService` + `AskController` (`POST /api/ai/ask-table`) — two-step LLM pipeline: (1) pick_table по каталогу, если `tableId` не задан, (2) translate вопроса → структурированный JSON `{filter, sort, limit}`. `AiService.chatJson()` (low temperature, JSON-only) для стабильных ответов. Shared `TableFilterUtil` с ADR-012 гарантирует одинаковую семантику фильтра между live-bindings и `/ask`. 16 новых unit-тестов (`AskTableServiceTest`) + controller happy-path — всего 62 backend-теста зелёные.
+- Error-path: неизвестное поле/оператор/невалидный JSON/выключённый AI → всегда `200 OK` с `ok:false` и человекочитаемым `error` в payload (никаких 500-ок из LLM-цепочки). `parseJsonStrict` снимает markdown code-fences (` ```json `), полевая валидация через схему таблицы, автоматический clamp `limit` до 200.
+- Frontend: TipTap `AskTable` block-node (`askTable.ts`) с атрибутами `question` + `tableId`, React NodeView `AskTableView.tsx` (loading/ok/error + таблица + refresh/edit/delete), `AskPromptModal` (textarea + table-select + примеры), slash-пункт «Ask: вопрос к таблице» в `slashCommand.tsx`, интеграция в `PageEditor` (`onAskPicked`). `api.ts`: `askTable()` с типами DTO.
+- Документация: ADR-013, TC-057, эта запись FINALS-PLAN.
+- E2E через Playwright: `/ask` → «Задачи с приоритетом > 2» → backend выбирает «Задачи проекта WikiLive», генерирует `Приоритет > "2"` + полнейший стол таблицы на 10 строк; после reload блок восстанавливается, «Обновить» работает, smoke через `curl` подтверждает генерацию фильтра/сортировки и чистый error-path для несуществующих полей. Логи backend чистые, без ERROR/WARN.
 
 ---
 
@@ -373,7 +380,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 ## Прогресс
 
-Последнее обновление: Phase 2 / B1 (Live data bindings) завершён. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6). Далее — Phase 3 (B2, Natural-language /ask).
+Последнее обновление: Phase 3 / B2 (Natural-language `/ask`) завершён. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6). Далее — Phase 4 (B3 + C1 + C2).
 
 ### Phase 1 log
 
@@ -387,4 +394,8 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 ### Phase 2 log
 
 - `feature/B1-live-bindings` → merged в `main`: inline live-биндинги `{{table:id.agg(field) where filter}}` в TipTap. Backend: `BindingEvaluationService` + `BindingsController` (batch evaluate, TTL-cache 10 с, 15 тестов). Frontend: `bindingQuery` парсер/стрингификатор (18 тестов), `bindingRegistry` (50 мс coalesce), `LiveBinding` TipTap extension + `LiveBindingView` React NodeView (loading/ok/error pill + popover, polling 30 с, refetch on `visibilitychange`), `BindingPickerModal` (двухшаговый wizard) и пункт «Live-биндинг» в slash-меню. Docs: ADR-012, TC-056. E2E: binding на «Задачи сprinта» даёт live-счётчик и восстанавливается после reload.
-- Далее: Phase 3 (B2 — Natural-language /ask).
+
+### Phase 3 log
+
+- `feature/B2-ask-table` → merged в `main`: natural-language `/ask` — LLM переводит вопрос в структурированный `{filter, sort, limit}`-запрос к MWS Tables. Backend: `AskTableService` (two-step pipeline pick_table → translate), `AskController` (`POST /api/ai/ask-table`), новый `AiService.chatJson()` (JSON-only, low temperature), shared `TableFilterUtil` с ADR-012, 16 новых unit-тестов (всего 62 backend-теста зелёные). Error-path: неизвестное поле/оператор/невалидный JSON/выключённый AI → `200 OK` + `ok:false` + человекочитаемый `error`, никаких 500-ок. Frontend: TipTap `AskTable` block-node + `AskTableView` (loading/ok/error + inline-таблица + refresh/edit/delete), `AskPromptModal` (textarea + select + примеры), slash-пункт «Ask: вопрос к таблице», интеграция в `PageEditor`. Docs: ADR-013, TC-057. E2E: `/ask` → «Задачи с приоритетом > 2» → backend выбрал «Задачи проекта WikiLive», сгенерировал `Приоритет > "2"`, отрендерил 10 строк; reload сохраняет блок, «Обновить» пересчитывает, smoke через `curl` подтверждает оба path'а (happy + unknown field).
+- Далее: Phase 4 (B3 — Action item extraction + C1 — Fact-check линтер + C2 — Cell-level presence).
