@@ -5,6 +5,7 @@ import {
   IDENTITY_EMOJIS,
   setCollabUser,
 } from "../../lib/collabIdentity";
+import { resetOnboardingTour } from "../onboarding/OnboardingTour";
 
 type Props = Readonly<{
   initial: CollabUser;
@@ -224,20 +225,53 @@ export function IdentityModal({ initial, onClose, required = false }: Props) {
           </div>
         </div>
 
-        <div style={{ display: "flex", justifyContent: "flex-end", gap: 8, marginTop: 4 }}>
-          {!required && (
-            <button type="button" className="wl-btn wl-btn-ghost" onClick={onClose}>
-              Отмена
+        <div
+          style={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+            marginTop: 4,
+          }}
+        >
+          {!required ? (
+            <button
+              type="button"
+              onClick={() => {
+                resetOnboardingTour();
+                onClose();
+              }}
+              title="Показать обзорный тур по интерфейсу"
+              style={{
+                background: "transparent",
+                border: "none",
+                padding: 0,
+                color: "var(--color-accent)",
+                fontSize: 12,
+                cursor: "pointer",
+                textDecoration: "underline",
+              }}
+            >
+              Показать тур ещё раз
             </button>
+          ) : (
+            <span />
           )}
-          <button
-            type="button"
-            className="wl-btn wl-btn-primary"
-            disabled={!canSave}
-            onClick={submit}
-          >
-            Сохранить
-          </button>
+          <div style={{ display: "flex", gap: 8 }}>
+            {!required && (
+              <button type="button" className="wl-btn wl-btn-ghost" onClick={onClose}>
+                Отмена
+              </button>
+            )}
+            <button
+              type="button"
+              className="wl-btn wl-btn-primary"
+              disabled={!canSave}
+              onClick={submit}
+            >
+              Сохранить
+            </button>
+          </div>
         </div>
       </div>
     </div>

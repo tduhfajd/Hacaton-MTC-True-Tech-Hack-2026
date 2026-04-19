@@ -108,6 +108,7 @@ export function PageEditorView() {
       >
         {/* Tab bar */}
         <div
+          data-tour="right-tabs"
           style={{
             display: "flex",
             borderBottom: "1px solid var(--color-border)",

@@ -129,7 +129,7 @@ export function SearchPalette({ onOpenGraph }: SearchPaletteProps) {
       }
       if (item.type === "table") {
         const id = item.id.startsWith("table:") ? item.id.slice(6) : item.id;
-        navigate("/", { state: { paletteTableHint: { id, name: item.label } } });
+        navigate("/pages", { state: { paletteTableHint: { id, name: item.label } } });
         return;
       }
       if (item.type === "command") {

@@ -3,10 +3,16 @@ import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { PageList } from "./pages/PageList";
 import { PageEditorView } from "./pages/PageEditorView";
 import { SharedPageView } from "./pages/SharedPageView";
+import { RootLanding } from "./pages/RootLanding";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { GraphModal } from "./components/graph/GraphModal";
 import { SearchPalette } from "./components/SearchPalette";
 import { IdentityModal } from "./components/identity/IdentityModal";
+import {
+  OnboardingTour,
+  hasSeenOnboardingTour,
+  markTourSeen,
+} from "./components/onboarding/OnboardingTour";
 import { useOfflineSync } from "./hooks/useOfflineSync";
 import { useIdentity } from "./hooks/useIdentity";
 import { isDefaultIdentity } from "./lib/collabIdentity";
@@ -46,6 +52,30 @@ export default function App() {
       /* ignore */
     }
     setOnboardingOpen(false);
+  }, []);
+
+  // Feature tour: runs after the identity modal is closed (or immediately, if
+  // the user already had a non-default identity). The tour closes the loop
+  // between "I'm on the site" and "what can I actually do here".
+  const [tourOpen, setTourOpen] = useState(false);
+  useEffect(() => {
+    if (isSharedView) return;
+    if (onboardingOpen) return;
+    if (hasSeenOnboardingTour()) return;
+    // Defer one frame so the identity modal can fully unmount first.
+    const t = globalThis.setTimeout(() => setTourOpen(true), 0);
+    return () => globalThis.clearTimeout(t);
+  }, [onboardingOpen, isSharedView]);
+
+  useEffect(() => {
+    const onReset = () => setTourOpen(true);
+    globalThis.addEventListener("wl-tour-reset", onReset);
+    return () => globalThis.removeEventListener("wl-tour-reset", onReset);
+  }, []);
+
+  const closeTour = useCallback(() => {
+    markTourSeen();
+    setTourOpen(false);
   }, []);
 
   if (isSharedView) {
@@ -109,7 +139,8 @@ export default function App() {
 
         <div className="wl-content">
           <Routes>
-            <Route path="/" element={<PageList />} />
+            <Route path="/" element={<RootLanding />} />
+            <Route path="/pages" element={<PageList />} />
             <Route path="/page/:id" element={<PageEditorView />} />
             <Route path="/share/:token" element={<SharedPageView />} />
             <Route path="*" element={<Navigate to="/" replace />} />
@@ -128,6 +159,8 @@ export default function App() {
       {onboardingOpen && (
         <IdentityModal initial={identity} onClose={closeOnboarding} required />
       )}
+
+      {tourOpen && !onboardingOpen && <OnboardingTour onClose={closeTour} />}
     </div>
   );
 }
@@ -179,7 +212,7 @@ function Breadcrumbs({ pageId }: { pageId: string }) {
 
   return (
     <nav className="wl-breadcrumbs" aria-label="Хлебные крошки">
-      <Link to="/">Страницы</Link>
+      <Link to="/pages">Страницы</Link>
       {chain.length > 0 && <span className="wl-breadcrumb-sep">/</span>}
       {chain.map((p, idx) => {
         const isLast = idx === chain.length - 1;

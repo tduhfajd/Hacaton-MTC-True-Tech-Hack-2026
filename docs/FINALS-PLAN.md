@@ -421,20 +421,30 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 **Артефакты:** `frontend/src/components/editor/extensions/collabPresence.ts` (new), `frontend/src/components/editor/EmbeddedTableView.tsx` (patch: presence-хук + cell overlay), `frontend/src/components/editor/PageEditor.tsx` (patch: регистрация extension), ADR-019, TC-061. Никаких backend-изменений, никаких миграций БД.
 
-### D4 — Landing + onboarding tour ⬜
+### D4 — Landing + onboarding tour ✅
 
 **Идея:** жюри открывает пустое приложение и за 10 секунд понимает «это wiki + живые данные + AI».
 
-**Scope:**
-- **Landing page** — уже создаётся D1 (🏠 Добро пожаловать). При заходе на `/` редиректим на её ID, если она существует.
-- **Overlay tour** — новый компонент `OnboardingTour.tsx`:
-  - 4 шага с координатной подсветкой: sidebar tree (1), slash-меню (2), sidebar-табы справа (3), identity/profile (4).
-  - При каждом шаге — 1-2 предложения текста + кнопка «Дальше».
-  - Флаг в `localStorage` (`wl.onboarding.seen=1`), показывается только при первом заходе.
-  - Кнопка «Показать тур ещё раз» в меню профиля.
-- Interaction: тур не блокирует интерфейс (overlay полупрозрачный, можно пропустить в любой момент).
+**Scope (done):**
+- **Root landing redirect** — новый `frontend/src/pages/RootLanding.tsx`:
+  - На `/` ищем первую страницу с заголовком, начинающимся на `🏠 Добро пожаловать`, через `listPagesTree()` и делаем `<Navigate to={/page/id} replace />`.
+  - Redirect срабатывает один раз на сессию (`sessionStorage.wl.root.redirected=1`), в остальных случаях рендерится `PageList`.
+  - Страница-каталог переехала на `/pages`; breadcrumbs и `SearchPalette.navigate` обновлены, чтобы не ловить redirect-loop.
+- **Overlay tour** — `frontend/src/components/onboarding/OnboardingTour.tsx`:
+  - 4 шага: `.wl-sidebar` (дерево), `.ProseMirror` (slash-меню), `[data-tour="right-tabs"]` (AI-панели), `.wl-identity-badge` (профиль).
+  - Spotlight-ring с `box-shadow: 0 0 0 9999px rgba(15,23,42,.55)` (dim) + accent border; позиция пересчитывается через RAF-poller (`useTargetRect`) — корректно следует за scroll/resize.
+  - Карточка-инструкция в bottom-right: прогресс-бар на 4 сегмента, кнопки «Назад / Пропустить / Дальше / Готово», клавиши `←`, `→/Enter`, `Esc`.
+  - Флаг `localStorage.wl-onboarding-tour-seen-v1`; `hasSeenOnboardingTour()` / `markTourSeen()` / `resetOnboardingTour()` вынесены как публичный API.
+  - Интеграция в `App.tsx`: тур стартует **после** закрытия `IdentityModal` (`!onboardingOpen && !hasSeenOnboardingTour()`), через `setTimeout(..., 0)`, чтобы не оверлапить identity-модалку.
+  - `IdentityModal` получил ссылку «Показать тур ещё раз» → `resetOnboardingTour()` → dispatch `wl-tour-reset` → `App` снова открывает `OnboardingTour`.
+- Для стабильных селекторов добавили `data-tour="sidebar"` на `.wl-sidebar` и `data-tour="right-tabs"` на блок табов в `PageEditorView`.
+- `backdrop` тура — `pointer-events: none`: пользователь может кликать по UI под ring, карточка (`pointer-events: auto`) остаётся кликабельной.
 
-**Артефакты:** `frontend/src/components/onboarding/OnboardingTour.tsx`, обновление `ProfilePanel.tsx` (кнопка reset), TC-062.
+**E2E / verification:**
+- `npm run build` (frontend) зелёный, lint чистый на `App.tsx`, `OnboardingTour.tsx`, `IdentityModal.tsx`, `Sidebar.tsx`, `PageEditorView.tsx`, `RootLanding.tsx`.
+- TC-062 покрывает: чистый запуск → redirect → identity → tour → перезагрузку → reset из профиля → `/share/*` (где тур отключён).
+
+**Артефакты:** `frontend/src/pages/RootLanding.tsx` (new), `frontend/src/components/onboarding/OnboardingTour.tsx` (new), `frontend/src/App.tsx` (patch: routes + tour integration), `frontend/src/components/identity/IdentityModal.tsx` (patch: reset-ссылка), `frontend/src/components/sidebar/Sidebar.tsx` и `frontend/src/pages/PageEditorView.tsx` (patch: `data-tour` маркеры), `frontend/src/components/SearchPalette.tsx` (patch: navigate → `/pages`), TC-062.
 
 ### D5 — Demo-prep sweep & resilience audit ⬜
 
