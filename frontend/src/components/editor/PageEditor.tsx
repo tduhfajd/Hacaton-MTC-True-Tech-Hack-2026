@@ -849,8 +849,9 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
 
         {onDeleted && (
           <button type="button" className="wl-btn wl-btn-ghost" onClick={async () => {
-            if (!confirm("Удалить страницу? Это действие необратимо.")) return;
+            if (!confirm("Удалить страницу? Вложенные страницы также будут удалены. Действие необратимо.")) return;
             await deletePage(page.id);
+            globalThis.dispatchEvent(new CustomEvent("wiki-tree-changed"));
             onDeleted();
           }} style={{ fontSize: 11, color: "var(--color-error)" }} title="Удалить">🗑</button>
         )}

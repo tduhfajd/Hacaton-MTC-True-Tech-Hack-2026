@@ -138,6 +138,7 @@ export function PageList() {
         await savePage(p.id, template.title, JSON.stringify(template.content), p.revision);
         if (template.icon) await patchPageMeta(p.id, { icon: template.icon });
       }
+      globalThis.dispatchEvent(new CustomEvent("wiki-tree-changed"));
       navigate(`/page/${p.id}`);
     } catch (e) {
       setErr(String(e));
