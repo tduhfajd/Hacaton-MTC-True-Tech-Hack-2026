@@ -309,75 +309,150 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 - Документация: ADR-015 (`architecture.md`), TC-059 (`MANUAL-TEST-SUITE.md`), эта запись FINALS-PLAN.
 - E2E через Playwright + `curl`: страница с встроенной таблицей «Задачи спринта» (25 записей) + prose «В спринте всего 5 задач» → «Проверить факты» → LLM корректно пометила mismatch `5 vs 25`, claim дословно совпадает с подстрокой prose, в редакторе появился красный underline, клик по карточке сфокусировал claim. Три error-path'а (`pageText=""`, `tables=[]`, unknown `tableId`) подтверждены через curl. Логи backend чистые, без ERROR/WARN.
 
-### C2 — Cell-level presence ⬜
+### C2 — Cell-level presence ⏸ (перенесено в Phase 5 / D3)
 
-**Идея:** во встроенных MWS Tables — Y.js awareness на уровне ячейки: видно, что Alice сейчас редактирует ячейку `row=12, field=status`. Цветная обводка + аватар.
+Оригинальный scope (Y.js awareness на ячейке) сохраняется, но переезжает в новую фазу после публикации критериев финала и пересмотра приоритетов. См. `### D3 — Cell-level presence (extended)`.
+
+---
+
+## ⚡ Pivot: опубликованы критерии финала
+
+В `docs/final-criteria.md` организаторы раскрыли распределение: **40** — демонстрация рабочего прототипа, **20** — ясность идеи, **20** — креативность, **20** — качество презентации. Суммарно **60% оценки** завязано на демо + подачу, не на количество фич. Это меняет стратегию Phase 5 / 6:
+
+- Исходный Phase 5 (C3/D1/D2/D3 полировка + ADR-11..14 + docs) — **частично выполнен по ходу Phase 2-4** (ADR-11..15 уже в `architecture.md`, тесты зелёные, `TC-054..059` в `MANUAL-TEST-SUITE.md`). Остаточные пункты (FEATURES.md, README ADR list, USE-CASE-INVENTORY) перенесены в новую D5.
+- Исходный Phase 6 (D4 видео + A5 прогон) заменяется на новую **Phase 5 — Polish & Demo Readiness** с явным фокусом на 4 критерия оценки.
+- Разбиение работ ниже (D1…D6) — подчинено логике «каждая задача даёт баллы в конкретной корзине».
+
+---
+
+## Phase 5 — Polish & Demo Readiness ⏳
+
+### Распределение работ по критериям
+
+| Критерий | Вес | Задачи Phase 5 |
+|---|---|---|
+| Демонстрация рабочего прототипа | 40 | D1 (seed-стенд), D5 (demo-sweep + resilience) |
+| Ясность идеи | 20 | D4 (landing + onboarding tour) |
+| Креативность и актуальность | 20 | D2 (Daily Digest), D3 (C2 cell-level presence) |
+| Качество презентации | 20 | D6 (deck) |
+
+### D1 — Seed-стенд для демо ⏳
+
+**Идея:** один идемпотентный Node-скрипт (`tools/seed-demo/seed.mjs`) приводит MWS Tables и backend-страницы к эталонному «демо-состоянию». Одна команда `npm run seed:demo` — одинаковый стенд на каждый запуск демо.
+
+**Сюжет:** компания **«Белгород-Девелопмент»** разрабатывает продукт WikiLive. Команда из 4 человек (по составу из README), идёт первый спринт.
+
+**3 таблицы в MWS Tables** (имена — business-like, но подобраны так, чтобы капитан во время выступления сразу понимал, что на них демонстрируется):
+
+| # | Имя | Схема | Записей | Что демонстрирует |
+|---|---|---|---|---|
+| 1 | **«Задачи спринта»** | `Задача`, `Исполнитель`, `Статус` (todo/in-progress/done), `Приоритет` (1-5), `Дедлайн`, `Создано`, `Обновлено` | **25** (10 done, 15 in-progress, 3 просроченных, 2 без assignee) | `/ask`, `/fact-check`, live bindings, `/extract-tasks` target, Daily Digest |
+| 2 | **«Риски проекта»** | `Риск`, `Severity` (low/medium/high/critical), `Владелец`, `Дедлайн митигации`, `Статус` (open/mitigated) | **8** (1 critical просроченный, 3 high, 4 medium/low) | Daily Digest «требует внимания», `/ask` на severity |
+| 3 | **«Состав команды»** | `Имя`, `Роль`, `Email`, `Telegram` | **4** (Tech Lead / Backend / Frontend / QA по ролям команды) | `/fact-check` на имена и состав, `/ask` «кто в роли QA» |
+
+**4 seed-страницы в backend DB:**
+
+| Страница | Контент | Что демонстрирует |
+|---|---|---|
+| **🏠 Добро пожаловать в WikiLive** (root, default landing) | 1 абзац описания, live-биндинги «Задач в спринте / Закрыто», embedded «Задачи спринта», блок «Попробуй» со ссылками на остальные демо-страницы | Живые биндинги + embedded tables + onboarding |
+| **📋 Спринт 1 · Статус** | Prose со специально ошибочными числами («В спринте всего 5 задач, закрыто 20») + embedded «Задачи спринта» | `/fact-check` (main wow), `/ask` |
+| **📝 Протокол stand-up 2025-04-18** | Текст встречи в свободной форме, 3 action items в разных формулировках | `/extract-tasks` |
+| **⚠️ Риски проекта** | Короткое описание + embedded «Риски проекта» | Daily Digest + `/ask` |
+
+**Технический план seed-tool'а:**
+- Разовый ручной шаг: капитан в MWS Tables UI удаляет все существующие таблицы (программное удаление datasheet'ов API не поддерживает — проверено по docs AITable Fusion v1, только CREATE + records CRUD).
+- Скрипт через `MWS_SPACE_ID` + `MWS_TABLES_TOKEN`:
+  1. Листит таблицы в воркспейсе → если нужные по имени существуют, используем их; если нет — создаём через `POST /spaces/{id}/datasheets` со схемой.
+  2. Для каждой таблицы: удаляем все записи (`DELETE /datasheets/{id}/records?recordIds=…` батчами по 10) и вставляем свежие (`POST /datasheets/{id}/records` батчами по 10).
+  3. Сохраняет 3 datasheet-ID в `tools/seed-demo/.ids.json`.
+  4. Для backend-страниц: `DELETE /api/pages/*` → `POST /api/pages` 4 seed-страниц с подстановкой ID из `.ids.json` в их content.
+- Идемпотентность: второй запуск → тот же эталонный стенд.
+
+**Артефакты:** `tools/seed-demo/` (скрипт + `schemas/`, `rows/`, `pages/`), `npm run seed:demo` в корневом `package.json`, ADR-016 (обоснование архитектуры seed'а), запись в `FINALS-PLAN` Phase 5 log.
+
+**E2E-проверка:** ручная очистка → `npm run seed:demo` → перезапуск приложения → на `🏠 Добро пожаловать` видны live-цифры из таблицы, `/fact-check` на `📋 Спринт 1 · Статус` ловит mismatch 5 vs 25, `/extract-tasks` на протоколе находит 3 задачи, Daily Digest на «Рисках» выделяет critical просроченный.
+
+### D2 — Daily Digest ⬜
+
+**Идея:** одной кнопкой получить LLM-саммари всех встроенных таблиц текущей страницы: что изменилось, что требует внимания, рекомендации. Прячется в той же панели справа, что C1, вставляется в документ одной кнопкой.
 
 **Scope:**
-- Расширяем `awareness` в Y.js: пользователь при фокусе на ячейке сообщает `{ tableId, recordId, fieldId }`.
-- `EmbeddedTableView` слушает awareness и рисует обводку.
-- Бекенд не трогаем (это чисто CRDT-канал).
+- Backend: `POST /api/ai/digest` (DTO `{ tables: [{ tableId, fieldHints? }], timeWindowHours? }`) → LLM возвращает `{ ok, summary: { changed, needsAttention, recommendations }, error? }`.
+  - Переиспользуем compact-snapshot из `FactCheckService` (общий utility класс `TableSnapshotUtil` — рефакторинг).
+  - Если в записях нет `updatedAt`-поля → fallback «последние N записей».
+  - Тот же error-contract что и у остальных AI-фич (`ok:false` + `error`, никаких 500-ок).
+- Frontend: новый таб **⚡ Digest** в `PageEditorView` (рядом с C1). Панель `DigestPanel.tsx`: кнопка «Сгенерировать дайджест», три блока результата (changed / needs attention / recommendations), кнопка **«Вставить в документ»** → конвертит результат в блок внутри страницы.
+- Backend tests: `DigestServiceTest` (happy + AI off + empty tables + unknown tableId + LLM invalid JSON).
 
-**Тесты:**
-- Manual: два окна → фокус на разных ячейках → обводки.
+**Артефакты:** `DigestService`, `DigestController`, `DigestPanel.tsx`, `TableSnapshotUtil` (рефакторинг общий с `FactCheckService`), ADR-017, TC-060.
 
-**Checkpoint 4:** проходимся по B3+C1+C2 вместе, смотрим где bug'и.
+### D3 — C2 Cell-level presence (extended) ⬜
+
+**Идея:** во встроенных MWS Tables — Y.js awareness на уровне ячейки. Видно, кто сейчас редактирует ячейку. Расширенный scope (не минимальный) — обводка + dot-аватар + **имя в тултипе на hover**.
+
+**Scope:**
+- Расширяем `awareness` в Y.js: при фокусе на ячейке клиент публикует `{ cell: { tableId, recordId, fieldId } }`.
+- `EmbeddedTableView` слушает awareness других пользователей (не своих) и рисует:
+  - 2px border ячейки в цвете identity юзера.
+  - Mini dot-аватар (эмодзи + initial) в правом верхнем углу ячейки.
+  - Tooltip `@nickname` на hover по ячейке с индикатором.
+- Бэкенд не трогаем (чисто CRDT awareness-канал, уже работает на Hocuspocus).
+
+**Артефакты:** расширение `collab/awareness.ts` (или аналог), `EmbeddedTableView` patch, CSS для border/avatar, ADR-018, TC-061 (два окна → фокус на разных ячейках → обводки + hover-tooltip).
+
+### D4 — Landing + onboarding tour ⬜
+
+**Идея:** жюри открывает пустое приложение и за 10 секунд понимает «это wiki + живые данные + AI».
+
+**Scope:**
+- **Landing page** — уже создаётся D1 (🏠 Добро пожаловать). При заходе на `/` редиректим на её ID, если она существует.
+- **Overlay tour** — новый компонент `OnboardingTour.tsx`:
+  - 4 шага с координатной подсветкой: sidebar tree (1), slash-меню (2), sidebar-табы справа (3), identity/profile (4).
+  - При каждом шаге — 1-2 предложения текста + кнопка «Дальше».
+  - Флаг в `localStorage` (`wl.onboarding.seen=1`), показывается только при первом заходе.
+  - Кнопка «Показать тур ещё раз» в меню профиля.
+- Interaction: тур не блокирует интерфейс (overlay полупрозрачный, можно пропустить в любой момент).
+
+**Артефакты:** `frontend/src/components/onboarding/OnboardingTour.tsx`, обновление `ProfilePanel.tsx` (кнопка reset), TC-062.
+
+### D5 — Demo-prep sweep & resilience audit ⬜
+
+**Идея:** после D1-D4 проходимся по всему демо-флоу как жюри, чиним всё найденное, и отдельно проверяем деградацию при плохой сети / отвалившемся AI / недоступном MWS Tables.
+
+**Scope:**
+1. **Full flow rehearsal** по каждому шагу демо-сценария (см. D6). Тайминг каждого шага, зафиксировать в `docs/DEMO-SCRIPT.md`. Если шаг >5 сек — оптимизируем или убираем.
+2. **Resilience audit**:
+   - Отключаем AI (`MWS_GPT_TOKEN=""`) → проверяем, что `/ask`, `/extract-tasks`, `/fact-check`, `/digest` показывают понятный баннер, а не 500.
+   - Отключаем MWS Tables (`MWS_TABLES_TOKEN=""`) → проверяем, что приложение работает в mock-режиме без крашей.
+   - Сворачиваем network throttling в DevTools → проверяем collab indicator, автосейв, graceful degradation.
+3. **Docs sync** (остаточные пункты из старого Phase 5):
+   - `docs/FEATURES.md` — дописать B1, B2, B3, C1, D2, D3.
+   - `README.md` — обновить ADR-список (+ADR-014, 015, 016, 017, 018), ссылки на TC-056..062.
+   - `docs/USE-CASE-INVENTORY.md` — добавить сценарии новых фич.
+4. **Final QA pass** на seed-стенде — если найдены баги, чинятся атомарными коммитами.
+
+**Артефакты:** `docs/DEMO-SCRIPT.md` (тайминг + script), `docs/RESILIENCE-AUDIT.md` (результаты аудита + screenshots баннеров), PR с docs sync.
+
+### D6 — Presentation deck ⬜
+
+**Сделаем в самом конце, после обсуждения с капитаном.** Ориентир: 8-10 слайдов. Структура предварительно:
+
+1. Проблема — «документы и данные расходятся».
+2. Insight — «живая связь prose ↔ данные».
+3. Решение — WikiLive, 4 AI-фичи.
+4. Live demo (embedded video / switch в приложение).
+5. Архитектура highlight (CRDT + MWS Tables + MWS GPT).
+6. Что сделали сверх ТЗ (iceberg list).
+7. Команда.
+8. Roadmap.
+
+Детали обсудим после D5. Формат: markdown → Keynote/PDF.
 
 ---
 
-## Phase 5 — Polish (C3 + D1 + D2 + D3) ⬜
+## Phase 6 — Retired
 
-### C3 — Дизайн-финал ⬜
-
-- Аккуратные skeleton/empty/error состояния для всех новых панелей (B1, B2, B3, C1).
-- Токены Design Kit везде (никаких hex-ов).
-- Анимации `fade-in` для новых UI-элементов.
-- Horizontal scroll / responsive fixes для сайдбара с деревом.
-- Иконки единообразные.
-- Финальная проверка Design Kit alignment — фиксируем в `docs/FEATURES.md`.
-
-### D1 — Тесты ⬜
-
-- Frontend coverage минимум: парсер B1, identity store, sidebar tree.
-- Backend coverage: все новые сервисы (binding evaluation, ask-table, extract-tasks, fact-check, share-links, hierarchy).
-- E2E smoke-сценарий (manual, документирован в `MANUAL-TEST-SUITE.md`).
-
-### D2 — ADR-11…ADR-14 ⬜
-
-- **ADR-11: Page hierarchy as adjacency list + sort_index** — почему не nested set / materialized path.
-- **ADR-12: Formula language for live bindings** — зачем свой мини-язык, а не eval JS-выражений.
-- **ADR-13: Identity model без auth** — nickname-only как продуктовое решение для MVP.
-- **ADR-14: Public share links (stateless tokens)** — почему UUID-токены без экспирации по умолчанию.
-
-### D3 — Документация ⬜
-
-- README: обновить ADR-список, диаграмму, раздел «New features for finals».
-- FEATURES.md: дописать B1-B3, C1-C3.
-- API.md: все новые эндпоинты.
-- USE-CASE-INVENTORY: сценарии с новыми фичами.
-
-**Checkpoint 5:** pre-flight checklist перед демо-записью.
-
----
-
-## Phase 6 — Delivery (D4 + A5) ⬜
-
-### A5 — Demo script (финальный прогон) ⬜
-
-- Прохожу демо-сценарий лично в Docker Compose, замеряю тайминг.
-- Если какой-то шаг >5 сек — оптимизирую или убираю из демо.
-
-### D4 — Финальное демо-видео ⬜
-
-**Новый сторителлинг:**
-
-1. Пролог (10 сек): «Отчёты устаревают в момент публикации. Вот почему.»
-2. Проблема (15 сек): показываем старый подход — экспорт → текст → цифры сразу протухли.
-3. Решение (60 сек): WikiLive live bindings + /ask + extract-tasks в одном документе.
-4. Глубина (30 сек): коллаба, AI-помощник, версии, граф.
-5. Эпилог (5 сек): «Wiki, которая живёт вместе с данными».
-
-**Итого:** ~2 минуты. В `docs/VIDEO-SCENARIO.md` — обновить.
+Старый Phase 6 (D4 видео-сценарий, A5 прогон) поглощён Phase 5 / D5 + D6.
 
 ---
 
@@ -395,7 +470,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 ## Прогресс
 
-Последнее обновление: Phase 4 / C1 (Fact-check линтер) завершён. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6). Далее — Phase 4 / C2 (Cell-level presence).
+Последнее обновление: Phase 4 / C1 завершён. Опубликованы критерии финала (`docs/final-criteria.md`), план пересмотрен — стартует **Phase 5 — Polish & Demo Readiness** с явным фокусом на 4 критерия оценки. Ближайшая задача — D1 (seed-стенд с сюжетом «Белгород-Девелопмент»).
 
 ### Phase 1 log
 
