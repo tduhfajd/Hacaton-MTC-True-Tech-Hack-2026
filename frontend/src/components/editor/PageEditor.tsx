@@ -36,6 +36,7 @@ import { AskTable } from "./extensions/askTable";
 import { AskPromptModal } from "./AskPromptModal";
 import { ExtractedTask } from "./extensions/extractedTask";
 import { ExtractTasksModal, type CommitResult } from "./ExtractTasksModal";
+import { FactCheckHighlight } from "./extensions/factCheckHighlight";
 import { ImageBlock } from "./extensions/imageBlock";
 import { CalloutBlock } from "./extensions/calloutBlock";
 import { SlashCommand } from "./extensions/slashCommand";
@@ -426,6 +427,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         LiveBinding,
         AskTable,
         ExtractedTask,
+        FactCheckHighlight,
         ImageBlock,
         CalloutBlock,
         SlashCommand.configure({

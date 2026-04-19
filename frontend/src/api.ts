@@ -297,6 +297,41 @@ export async function createTableRowsBatch(
   return r.json();
 }
 
+export type FactCheckTableRef = {
+  tableId: string;
+  fieldHints?: string[] | null;
+};
+
+export type FactCheckIssue = {
+  claim: string;
+  claimValue: string | null;
+  tableId: string;
+  tableName: string | null;
+  field: string | null;
+  tableValue: string | null;
+  isMismatch: boolean;
+  explanation: string | null;
+};
+
+export type FactCheckResponseDto = {
+  ok: boolean;
+  issues: FactCheckIssue[];
+  error: string | null;
+};
+
+export async function factCheck(
+  pageText: string,
+  tables: FactCheckTableRef[]
+): Promise<FactCheckResponseDto> {
+  const r = await fetch(`${base}/api/ai/fact-check`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ pageText, tables }),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
 export async function getBacklinks(pageId: string): Promise<PageSummary[]> {
   const r = await fetch(`${base}/api/pages/${encodeURIComponent(pageId)}/backlinks`);
   if (!r.ok) throw new Error(await r.text());

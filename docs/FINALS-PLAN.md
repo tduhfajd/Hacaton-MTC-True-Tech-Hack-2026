@@ -286,7 +286,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 - Документация: ADR-014 (`architecture.md`), TC-058 (`MANUAL-TEST-SUITE.md`), эта запись FINALS-PLAN.
 - E2E через Playwright: страница с протоколом встречи (3 action items) → `/extract-tasks` → таблица «Задачи спринта» → AI извлёк ровно 3 задачи с корректным mapping, batch-commit вернул 3 `rec…`-id в mock-режиме, все 3 фрагмента в редакторе получили подсветку `wl-extracted-task` с tooltip и recordId. Smoke через `curl` подтверждает happy-path + два error-path'а (пустой текст, несуществующая таблица). Логи backend чистые, без ERROR/WARN.
 
-### C1 — Fact-check линтер ⬜
+### C1 — Fact-check линтер ✅
 
 **Идея:** в боковой панели «Факт-чек» — AI сверяет числа/даты/имена в тексте с актуальными значениями во встроенных таблицах. Показывает расхождения.
 
@@ -301,6 +301,13 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 - Backend: `FactCheckServiceTest` — простой кейс «в тексте 10 задач, в таблице 15».
 
 **Сниженная амбициозность (если успеваем плохо):** сверка только для чисел по явным биндингам из B1 (тогда это просто check «текст соответствует биндингу»).
+
+**Результат реализации:**
+- Backend: `FactCheckService` + `FactCheckController` (`POST /api/ai/fact-check`). Сервис собирает compact snapshot (≤5 таблиц × ≤50 записей, `pageText` ≤6 КБ, `fieldHints` как soft-filter), передаёт LLM строгий prompt («claim = дословная подстрока prose», «только проверяемые числа/даты/имена», «не придумывай tableId», максимум 30 issues, markdown-fences запрещены). `parseIssues` отфильтровывает записи с пустым claim / неизвестным tableId и клампит explanation до 240 симв. 14 новых unit-тестов (`FactCheckServiceTest`) — всего 90 backend-тестов зелёные.
+- Error-path: AI off, пустой текст, `tables=null`/`[]`, unknown tableId, невалидный LLM JSON, падение `TablesProxyService` → `200 OK` + `ok:false` + человекочитаемый `error`. HTTP 500 на прикладных ошибках нет.
+- Frontend: новый таб **✓ «Fact-check»** в `PageEditorView`, панель `FactCheckPanel.tsx` одной кнопкой собирает `editor.getText()` + список `embeddedTable` id из doc, вызывает `factCheck()` из `api.ts`, группирует issue'и (mismatches сверху), клик по карточке `setTextSelection` + `scrollIntoView` на claim в редакторе. Подсветка реализована через ProseMirror **decorations** (не marks) — новая extension `factCheckHighlight.ts`: `DecorationSet` хранится в plugin-state, `setFactCheckIssues(editor, issues)` переизлучает через `tr.setMeta`. Decoration не попадает в сохранённый `content` и авто-маппится через `tr.mapping`, так что подсветка не утекает в `POST /api/pages` и не переживает правку, на которую она больше не ссылается. На unmount панель вызывает `setFactCheckIssues(editor, [])` — подсветки исчезают.
+- Документация: ADR-015 (`architecture.md`), TC-059 (`MANUAL-TEST-SUITE.md`), эта запись FINALS-PLAN.
+- E2E через Playwright + `curl`: страница с встроенной таблицей «Задачи спринта» (25 записей) + prose «В спринте всего 5 задач» → «Проверить факты» → LLM корректно пометила mismatch `5 vs 25`, claim дословно совпадает с подстрокой prose, в редакторе появился красный underline, клик по карточке сфокусировал claim. Три error-path'а (`pageText=""`, `tables=[]`, unknown `tableId`) подтверждены через curl. Логи backend чистые, без ERROR/WARN.
 
 ### C2 — Cell-level presence ⬜
 
@@ -388,7 +395,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 ## Прогресс
 
-Последнее обновление: Phase 3 / B2 (Natural-language `/ask`) завершён. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6). Далее — Phase 4 (B3 + C1 + C2).
+Последнее обновление: Phase 4 / C1 (Fact-check линтер) завершён. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6). Далее — Phase 4 / C2 (Cell-level presence).
 
 ### Phase 1 log
 
@@ -410,4 +417,5 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 ### Phase 4 log
 
 - `feature/B3-extract-tasks` → merged в `main`: `/extract-tasks` — LLM находит action items в тексте и **после review пользователем** пачкой создаёт строки в MWS Tables. Backend: `ExtractTasksService` + `ExtractTasksController` (`POST /api/ai/extract-tasks`), batch-endpoint `POST /api/tables/{id}/rows/batch` + `TablesProxyService.createRecords()` с mock-fallback для демо без `MWS_TABLES_TOKEN`. Field-resolver: явные hints → синонимы (`Задача/Title/Name`, `Исполнитель/Owner`, `Дедлайн/Due date`) → fallback на первое поле. 14 новых unit-тестов (`ExtractTasksServiceTest`), всего **76 backend-тестов** зелёные. Error-path: AI off, пустой ввод, не-JSON от LLM, отсутствие title-поля → `200 OK` + `ok:false` + `error`. Frontend: двухфазный `ExtractTasksModal` (input → extracting → review → committing → done) с destructive-safe подтверждением, TipTap-mark `extractedTask` после коммита подсвечивает `sourceText` в документе и несёт `tableId/recordId/tableName/title` → tooltip «→ Tasks · title (recordId)». Docs: ADR-014, TC-058. E2E: протокол встречи из 3 action items → `/extract-tasks` → «Задачи спринта» → 3 задачи извлечены с корректным field-mapping, 3 `rec…`-id в mock, 3 подсветки в документе сохраняются после reload; smoke через `curl` подтверждает happy + 2 error-path'а (empty text, unknown table). Логи backend чистые.
-- Далее: C1 — Fact-check линтер + C2 — Cell-level presence.
+- `feature/C1-fact-check` → merged в `main`: `/fact-check` — AI сверяет числа/даты/имена в тексте страницы с данными из встроенных MWS Tables и показывает расхождения. Backend: `FactCheckService` + `FactCheckController` (`POST /api/ai/fact-check`) — compact snapshot (≤5 таблиц × ≤50 записей, `pageText` ≤6 КБ, `fieldHints` как soft-filter), строгий LLM-prompt («claim = дословная подстрока prose», «не придумывай tableId», maxissues=30, markdown-fences запрещены), `parseIssues` фильтрует пустые claim / unknown tableId и клампит explanation до 240 симв. 14 новых unit-тестов (`FactCheckServiceTest`), всего **90 backend-тестов** зелёные. Error-path: AI off, пустой текст, `tables=null`/`[]`, unknown tableId, invalid JSON, сбой `TablesProxyService` → `200 OK` + `ok:false` + `error`, никаких 500-ок. Frontend: новый таб **✓ Fact-check** в `PageEditorView`, `FactCheckPanel.tsx` собирает `editor.getText()` + список `embeddedTable` id из doc, вызывает `factCheck()` из `api.ts`, группирует issues (mismatches сверху), клик на карточку `setTextSelection` + `scrollIntoView` на claim. Подсветка — ProseMirror **decorations** (не marks) через новую extension `factCheckHighlight.ts`: `DecorationSet` живёт в plugin-state, `setFactCheckIssues(editor, issues)` переизлучает через `tr.setMeta`, decoration не попадает в сохранённый `content` и авто-маппится через `tr.mapping`. CSS-классы `wl-fact-mismatch` (красный underline) / `wl-fact-match` (синий dotted). Docs: ADR-015, TC-059. E2E: страница с «Задачи спринта» (25 записей) + prose «В спринте всего 5 задач» → «Проверить факты» → LLM корректно пометила mismatch `5 vs 25`, claim — дословная подстрока prose, красный underline в редакторе, клик по карточке сфокусировал claim; 3 error-path'а (empty pageText, `tables=[]`, unknown tableId) подтверждены через curl. Логи backend чистые.
+- Далее: C2 — Cell-level presence.

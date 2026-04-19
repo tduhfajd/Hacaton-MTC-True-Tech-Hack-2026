@@ -1126,3 +1126,16 @@ a:hover {
   cursor: help;
 }
 
+/* Fact-check linter: mismatch = red, confirmed match = soft blue.
+   Applied as ProseMirror decorations (not marks), so they don't persist in saved content. */
+.wl-fact-mismatch {
+  background: rgba(239, 68, 68, 0.16);
+  border-bottom: 2px solid rgba(239, 68, 68, 0.75);
+  cursor: help;
+}
+.wl-fact-match {
+  background: rgba(59, 130, 246, 0.12);
+  border-bottom: 1px dotted rgba(59, 130, 246, 0.6);
+  cursor: help;
+}
+
