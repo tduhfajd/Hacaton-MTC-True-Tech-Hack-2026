@@ -113,6 +113,44 @@ public class AiService {
         return chat(HUMANIZER_SYSTEM_PROMPT, "Перепиши текст ниже, убрав AI-паттерны:\n\n" + text);
     }
 
+    /**
+     * Chat call tuned for JSON-only responses: low temperature, longer user payload,
+     * smaller output budget. Caller is responsible for parsing; this method only
+     * returns the raw assistant text. Used by {@link AskTableService} where we need
+     * deterministic {@code {"filter":...}} output.
+     */
+    public String chatJson(String systemPrompt, String userMessage) {
+        if (!enabled) return "{\"error\":\"AI disabled\"}";
+        try {
+            Map<String, Object> body = Map.of(
+                    "model", DEFAULT_MODEL,
+                    "messages", List.of(
+                            Map.of("role", "system", "content", systemPrompt),
+                            Map.of("role", "user", "content", truncate(userMessage, 8000))),
+                    "temperature", 0.1,
+                    "max_tokens", 800);
+            String json = om.writeValueAsString(body);
+            HttpRequest req = HttpRequest.newBuilder()
+                    .uri(URI.create(baseUrl + "/v1/chat/completions"))
+                    .header("Authorization", "Bearer " + apiKey)
+                    .header("Content-Type", "application/json")
+                    .POST(HttpRequest.BodyPublishers.ofString(json))
+                    .timeout(Duration.ofSeconds(45))
+                    .build();
+            HttpResponse<String> res = http.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() != 200) {
+                log.error("MWS GPT JSON error {}: {}", res.statusCode(), res.body());
+                return "{\"error\":\"HTTP " + res.statusCode() + "\"}";
+            }
+            JsonNode root = om.readTree(res.body());
+            return root.path("choices").path(0).path("message").path("content").asText("{}");
+        } catch (IOException | InterruptedException e) {
+            log.error("MWS GPT JSON call failed", e);
+            Thread.currentThread().interrupt();
+            return "{\"error\":\"" + e.getMessage() + "\"}";
+        }
+    }
+
     private String chat(String systemPrompt, String userMessage) {
         if (!enabled) return "AI отключён — не указан MWS_GPT_API_KEY.";
 
