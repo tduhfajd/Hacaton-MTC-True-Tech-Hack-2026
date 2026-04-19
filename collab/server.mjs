@@ -30,6 +30,30 @@ async function loadState(documentName) {
   }
 }
 
+// Store-health counters surfaced via /health so the UI can warn users when CRDT
+// snapshots stop persisting (backend unreachable, migration broken, disk full, …).
+const storeHealth = {
+  totalOk: 0,
+  totalFailed: 0,
+  consecutiveFailures: 0,
+  lastOkAt: null,
+  lastFailureAt: null,
+  lastFailureReason: null,
+};
+
+function recordStoreOk() {
+  storeHealth.totalOk += 1;
+  storeHealth.consecutiveFailures = 0;
+  storeHealth.lastOkAt = new Date().toISOString();
+}
+
+function recordStoreFailure(reason) {
+  storeHealth.totalFailed += 1;
+  storeHealth.consecutiveFailures += 1;
+  storeHealth.lastFailureAt = new Date().toISOString();
+  storeHealth.lastFailureReason = reason;
+}
+
 async function saveState(documentName, update) {
   try {
     const res = await fetch(`${backendUrl}/api/collab/${encodeURIComponent(documentName)}`, {
@@ -39,11 +63,14 @@ async function saveState(documentName, update) {
     });
     if (!res.ok) {
       log("save_error", { doc: documentName, status: res.status });
+      recordStoreFailure(`http_${res.status}`);
       return false;
     }
+    recordStoreOk();
     return true;
   } catch (err) {
     log("save_error", { doc: documentName, err: err.message });
+    recordStoreFailure(err.message || "network");
     return false;
   }
 }
@@ -86,9 +113,25 @@ const server = new Hocuspocus({
   },
   async onRequest({ request, response }) {
     if (request.url === "/health") {
+      // Degrade status to "degraded" after a few consecutive persist failures so
+      // the UI can surface a banner without guessing. 3 strikes keeps transient
+      // hiccups (backend restart, GC pause) from flapping the indicator.
+      const degraded = storeHealth.consecutiveFailures >= 3;
       response.writeHead(200, { "Content-Type": "application/json" });
       response.end(
-        JSON.stringify({ status: "ok", active: activeConnections, backend: backendUrl }),
+        JSON.stringify({
+          status: degraded ? "degraded" : "ok",
+          active: activeConnections,
+          backend: backendUrl,
+          store: {
+            ok: storeHealth.totalOk,
+            failed: storeHealth.totalFailed,
+            consecutiveFailures: storeHealth.consecutiveFailures,
+            lastOkAt: storeHealth.lastOkAt,
+            lastFailureAt: storeHealth.lastFailureAt,
+            lastFailureReason: storeHealth.lastFailureReason,
+          },
+        }),
       );
       return Promise.reject();
     }
