@@ -1,0 +1,273 @@
+package com.wikilive.service;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.when;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.wikilive.dto.FactCheckRequest;
+import com.wikilive.dto.FactCheckRequest.TableRef;
+import com.wikilive.dto.FactCheckResponse;
+import com.wikilive.dto.TableSummaryDto;
+import java.util.List;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+
+@ExtendWith(MockitoExtension.class)
+class FactCheckServiceTest {
+
+    private final ObjectMapper om = new ObjectMapper();
+
+    @Mock private AiService ai;
+    @Mock private TablesProxyService tables;
+
+    private FactCheckService svc;
+
+    @BeforeEach
+    void init() {
+        svc = new FactCheckService(ai, tables, om);
+    }
+
+    private String tasksRecordsJson() {
+        return """
+                {"data":{"records":[
+                  {"recordId":"r1","fields":{"Задача":"Сделать wiki","Статус":"В работе","Приоритет":"P1"}},
+                  {"recordId":"r2","fields":{"Задача":"Интеграция MWS","Статус":"Готово","Приоритет":"P0"}},
+                  {"recordId":"r3","fields":{"Задача":"UI полировка","Статус":"В работе","Приоритет":"P2"}}
+                ]}}""";
+    }
+
+    @Test
+    void happyPathFindsMismatch() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(
+                new TableSummaryDto("tasks", "Задачи спринта", "v1")));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString())).thenReturn("""
+                {"issues":[
+                  {"claim":"10 задач","claimValue":"10","tableId":"tasks","field":null,
+                   "tableValue":"3","isMismatch":true,"explanation":"В таблице 3 записи, а не 10"}
+                ]}""");
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "В спринте 10 задач и все в работе.",
+                List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isTrue();
+        assertThat(res.issues()).hasSize(1);
+        var issue = res.issues().get(0);
+        assertThat(issue.claim()).isEqualTo("10 задач");
+        assertThat(issue.claimValue()).isEqualTo("10");
+        assertThat(issue.tableId()).isEqualTo("tasks");
+        assertThat(issue.tableName()).isEqualTo("Задачи спринта");
+        assertThat(issue.tableValue()).isEqualTo("3");
+        assertThat(issue.isMismatch()).isTrue();
+        assertThat(issue.explanation()).contains("3 записи");
+        assertThat(res.error()).isNull();
+    }
+
+    @Test
+    void happyPathNoMismatches() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString())).thenReturn("{\"issues\":[]}");
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "В спринте три задачи.",
+                List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isTrue();
+        assertThat(res.issues()).isEmpty();
+        assertThat(res.error()).isNull();
+    }
+
+    @Test
+    void stripsMarkdownCodeFences() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString())).thenReturn("""
+                ```json
+                {"issues":[{"claim":"X","claimValue":"1","tableId":"tasks","field":null,"tableValue":"2","isMismatch":true,"explanation":"e"}]}
+                ```""");
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "Фраза X в тексте.",
+                List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isTrue();
+        assertThat(res.issues()).hasSize(1);
+    }
+
+    @Test
+    void dropsIssuesWithBlankClaim() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString())).thenReturn("""
+                {"issues":[
+                  {"claim":"  ","claimValue":"1","tableId":"tasks","tableValue":"2","isMismatch":true},
+                  {"claim":"valid","claimValue":"1","tableId":"tasks","tableValue":"2","isMismatch":true}
+                ]}""");
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "valid",
+                List.of(new TableRef("tasks", null))));
+
+        assertThat(res.issues()).hasSize(1);
+        assertThat(res.issues().get(0).claim()).isEqualTo("valid");
+    }
+
+    @Test
+    void dropsIssuesWithUnknownTableId() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString())).thenReturn("""
+                {"issues":[
+                  {"claim":"A","claimValue":"1","tableId":"hallucinated","tableValue":"2","isMismatch":true},
+                  {"claim":"B","claimValue":"1","tableId":"tasks","tableValue":"2","isMismatch":false}
+                ]}""");
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "A and B",
+                List.of(new TableRef("tasks", null))));
+
+        assertThat(res.issues()).hasSize(1);
+        assertThat(res.issues().get(0).claim()).isEqualTo("B");
+        assertThat(res.issues().get(0).tableId()).isEqualTo("tasks");
+    }
+
+    @Test
+    void clampsIssuesTo30() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        StringBuilder raw = new StringBuilder("{\"issues\":[");
+        for (int i = 0; i < 50; i++) {
+            if (i > 0) raw.append(",");
+            raw.append("{\"claim\":\"c").append(i)
+                    .append("\",\"tableId\":\"tasks\",\"tableValue\":\"v\",\"isMismatch\":true}");
+        }
+        raw.append("]}");
+        when(ai.chatJson(anyString(), anyString())).thenReturn(raw.toString());
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "много фраз", List.of(new TableRef("tasks", null))));
+
+        assertThat(res.issues()).hasSize(30);
+    }
+
+    @Test
+    void filtersSnapshotByFieldHints() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString())).thenAnswer(inv -> {
+            String payload = inv.getArgument(1);
+            assertThat(payload).contains("\"Статус\"");
+            assertThat(payload).doesNotContain("\"Приоритет\"");
+            assertThat(payload).doesNotContain("\"Задача\"");
+            return "{\"issues\":[]}";
+        });
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "Все задачи в работе.",
+                List.of(new TableRef("tasks", List.of("Статус")))));
+
+        assertThat(res.ok()).isTrue();
+    }
+
+    @Test
+    void nullRequestFailsGracefully() {
+        FactCheckResponse res = svc.check(null);
+        assertThat(res.ok()).isFalse();
+        assertThat(res.error()).contains("пустой текст");
+    }
+
+    @Test
+    void blankTextFailsBeforeAiCall() {
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "  ", List.of(new TableRef("tasks", null))));
+        assertThat(res.ok()).isFalse();
+        assertThat(res.error()).contains("пустой текст");
+    }
+
+    @Test
+    void disabledAiReturnsOkFalse() {
+        when(ai.isEnabled()).thenReturn(false);
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "В спринте 10 задач.", List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isFalse();
+        assertThat(res.error()).contains("AI отключён");
+    }
+
+    @Test
+    void noTablesFails() {
+        when(ai.isEnabled()).thenReturn(true);
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "В спринте 10 задач.", List.of()));
+
+        assertThat(res.ok()).isFalse();
+        assertThat(res.error()).contains("нет встроенных таблиц");
+    }
+
+    @Test
+    void unknownTableIdFailsCleanly() {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("other", "Other", null)));
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "Текст.", List.of(new TableRef("missing", null))));
+
+        assertThat(res.ok()).isFalse();
+        assertThat(res.error()).contains("таблица не найдена");
+    }
+
+    @Test
+    void invalidLlmJsonFails() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString())).thenReturn("sorry, cannot");
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "Текст.", List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isFalse();
+        assertThat(res.error()).contains("невалидный JSON");
+    }
+
+    @Test
+    void tablesProxyFailurePropagatesAsOkFalse() {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "Задачи", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenThrow(new RuntimeException("HTTP 502"));
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "Текст.", List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isFalse();
+        assertThat(res.error()).contains("не удалось получить данные таблицы");
+        assertThat(res.error()).contains("Задачи");
+    }
+}
