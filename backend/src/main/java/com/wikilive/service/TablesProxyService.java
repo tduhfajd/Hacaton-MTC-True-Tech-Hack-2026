@@ -128,6 +128,48 @@ public class TablesProxyService {
         return doGet(uri);
     }
 
+    /**
+     * Batch-create records in the target table. Accepts a list of row objects that each hold
+     * a plain {@code fields} map (field name → value). In mock mode we synthesize deterministic
+     * {@code recordId}s ({@code mock-<timestamp>-<i>}) so frontend wiring / tests stay
+     * reproducible. In real mode we POST to MWS Tables with {@code fieldKey=name}; on
+     * {@code >=400} responses we raise {@link ResponseStatusException} so the controller can
+     * translate it into a whole-batch failure payload — same pattern as {@link #updateRecord}.
+     */
+    public JsonNode createRecords(String tableId, List<Map<String, Object>> rows) {
+        if (useMock()) {
+            return mockCreateResponse(rows);
+        }
+        String root = resolveBase();
+        URI uri = UriComponentsBuilder.fromUriString(root + "/" + tableId + "/records").build().toUri();
+        try {
+            List<Map<String, Object>> payload = new ArrayList<>();
+            for (Map<String, Object> fields : rows) {
+                payload.add(Map.of("fields", fields));
+            }
+            String body = objectMapper.writeValueAsString(Map.of(
+                    "records", payload,
+                    "fieldKey", "name"));
+            HttpRequest req = HttpRequest.newBuilder(uri)
+                    .timeout(Duration.ofSeconds(45))
+                    .header("Accept", "application/json")
+                    .header("Content-Type", "application/json")
+                    .header("Authorization", "Bearer " + token)
+                    .POST(HttpRequest.BodyPublishers.ofString(body))
+                    .build();
+            HttpResponse<String> res = httpClient.send(req, HttpResponse.BodyHandlers.ofString());
+            if (res.statusCode() >= 400) {
+                throw new ResponseStatusException(
+                        HttpStatus.BAD_GATEWAY,
+                        "MWS Tables HTTP " + res.statusCode() + ": " + truncate(res.body(), 500));
+            }
+            return objectMapper.readTree(res.body());
+        } catch (IOException | InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new ResponseStatusException(HttpStatus.BAD_GATEWAY, "MWS Tables request failed: " + e.getMessage());
+        }
+    }
+
     public JsonNode updateRecord(String tableId, String recordId, JsonNode fieldsPayload) {
         if (useMock()) {
             return mockUpdateResponse(recordId, fieldsPayload);
@@ -278,6 +320,23 @@ public class TablesProxyService {
                       {"id":"demo-view","name":"Все записи","type":"Grid"},
                       {"id":"demo-kanban","name":"Kanban","type":"Kanban"}
                     ]}}""";
+            return objectMapper.readTree(body);
+        } catch (Exception e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "mock parse");
+        }
+    }
+
+    private JsonNode mockCreateResponse(List<Map<String, Object>> rows) {
+        try {
+            List<Map<String, Object>> out = new ArrayList<>();
+            long ts = System.currentTimeMillis();
+            for (int i = 0; i < rows.size(); i++) {
+                out.add(Map.of(
+                        "recordId", "mock-" + ts + "-" + i,
+                        "fields", rows.get(i)));
+            }
+            String body = objectMapper.writeValueAsString(Map.of(
+                    "data", Map.of("records", out)));
             return objectMapper.readTree(body);
         } catch (Exception e) {
             throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "mock parse");
