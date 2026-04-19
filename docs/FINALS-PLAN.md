@@ -90,24 +90,33 @@ last_updated: 2026-04-19
 
 **Критерий готовности:** два окна браузера с разными никами → видим имена в курсорах, версиях, комментариях.
 
-### A3 — Public share links (read-only) ⬜
+### A3 — Public share links (read-only) ✅
 
-**Проблема:** жюри обязательно спросит: «как мне показать страницу коллеге без доступа к dev-стенду?» Это одно из практических преимуществ wiki — нужно дать хотя бы локальный ответ.
+**Результат:**
 
-**Scope:**
-- Модель `PageShareToken` (`id`, `pageId`, `token` UUIDv4, `createdAt`, `expiresAt?`).
-- REST:
-  - `POST /api/pages/{id}/share` → возвращает `{ token, url }`.
-  - `DELETE /api/pages/{id}/share/{token}` — отозвать.
-  - `GET /api/public/pages/{token}` → `PageResponse` + subtree (дети read-only).
-- Отдельный React route `/share/:token` — без сайдбара, без редактора, с прозой, картинками, встроенными таблицами (таблицы read-only, графики — read-only).
-- На странице редактора добавить кнопку «Поделиться» → модалка с URL и кнопкой «Копировать».
-- Публичные ссылки не требуют никнейма.
-
-**Тесты:**
-- Backend: интеграционный `PageShareTest` — создание токена, открытие через публичный эндпоинт, revoke.
-
-**Критерий готовности:** создаю share-link, открываю в режиме инкогнито — вижу страницу без аутентификации, инлайн-таблицы работают (read-only), детей (subtree) вижу кликом.
+- Backend:
+  - `ShareLink` entity (`id`, `pageId`, `token` — 128-bit URL-safe base64, `name?`, `createdBy?`, `createdAt`, `expiresAt?`, `revokedAt?`).
+  - `ShareLinkService`: генерация токена через `SecureRandom`, проверка уникальности, лимит 50 активных ссылок на страницу, валидация `expiresAt` (не в прошлом), trimming имени.
+  - REST (`ShareController`):
+    - `POST /api/pages/{pageId}/shares` — создать ссылку.
+    - `GET /api/pages/{pageId}/shares` — список (активные + отозванные).
+    - `DELETE /api/pages/{pageId}/shares/{token}` — ручной revoke, идемпотентно, `404` при cross-page.
+    - `GET /api/share/{token}` — публичный ответ без auth. `PublicSharedPageResponse` (минимальный DTO: title, icon, cover*, content, revision, updatedAt + share-мета). `404` / `410`.
+  - `PageService.delete` теперь каскадно удаляет связанные `share_links`.
+  - Unit-тесты: `ShareLinkServiceTest` (14 кейсов: token uniqueness, past expiry, page not found, blank name → null, revoke: idempotent, cross-page 404; resolve: active, revoked → 410, expired → 410, unknown → 404, deleted page → 404, active flag). Существующие `PageServiceTest`/`PageServiceHierarchyTest` обновлены под новый конструктор.
+- Frontend:
+  - `api.ts`: типы `ShareLink`, `SharedPagePublic`, `SharedResolveResult` + функции `listShareLinks` / `createShareLink` / `revokeShareLink` / `resolveShareToken` (различает 404/410/ok). 9 новых unit-тестов в `api.test.ts`.
+  - `components/share/ShareModal.tsx`: имя, expiry-preset, создание, список, copy-link с визуальным «Скопировано», revoke с подтверждением, live-refresh.
+  - Кнопка «🔗 Поделиться» в toolbar редактора (`PageEditor.tsx`).
+  - `pages/SharedPageView.tsx`: отдельный read-only рендерер. TipTap с `editable: false`, все расширения (EmbeddedTable, ImageBlock, Callout, WikiLink, Mention). Различает состояния loading/ok/not-found/revoked-or-expired/error и показывает соответствующие экраны.
+  - `App.tsx`: `/share/:token` рендерится без сайдбара, топбара и onboarding-модали. Identity-onboarding пропускается при публичном просмотре.
+  - `components/editor/EmbeddedTableView.tsx`: `startEdit` блокируется, если `editor.isEditable === false` — инлайн-edit ячеек MWS Tables выключен в публичном режиме.
+- Docs: этот раздел в плане, ADR-010 в `docs/architecture.md`, endpoint-таблица в `docs/API.md`, упоминание в README и `docs/FEATURES.md`.
+- E2E (Playwright, local Docker):
+  - Создал share-link «Для жюри v2» с TTL 24h.
+  - `/share/{token}` открывается анонимно, показывает title, header-мета (`поделился(ась)`, `создана ссылка`, `истекает`, `обновлена`), body (heading + paragraph + bullet list). `contenteditable="false"`, `aside`/`.wl-topbar` отсутствуют.
+  - Revoked токен → «Ссылка больше недоступна» (410 Gone).
+  - Несуществующий токен → «Ссылка не найдена» (404).
 
 ### A4 — Collab resilience ⬜
 
@@ -316,9 +325,12 @@ last_updated: 2026-04-19
 
 ## Прогресс
 
-Последнее обновление: Phase 1 стартует. Подробности — в конце каждой фазы здесь же.
+Последнее обновление: A3 завершён, осталось A4 + A5 в Phase 1.
 
 ### Phase 1 log
 
 - `feature/finals-plan` — создание этого плана и коммит стратегических документов.
-- `feature/A1-page-hierarchy` — следующий шаг.
+- `feature/A1-page-hierarchy` → merged в `main`: иерархия страниц (DnD, breadcrumbs, быстрое создание подстраницы).
+- `feature/A2-identity` → merged в `main`: identity layer (ник, цвет, эмодзи-аватар, onboarding, передача `author` в сохранения и коммиты).
+- `feature/A3-share-links` → **merge pending**: публичные read-only ссылки (`/share/{token}`), ShareModal, backend share-сервис с тестами.
+- Далее: `feature/A4-collab-resilience`.

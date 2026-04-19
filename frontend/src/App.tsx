@@ -2,6 +2,7 @@ import { useState, useCallback, useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { PageList } from "./pages/PageList";
 import { PageEditorView } from "./pages/PageEditorView";
+import { SharedPageView } from "./pages/SharedPageView";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { GraphModal } from "./components/graph/GraphModal";
 import { SearchPalette } from "./components/SearchPalette";
@@ -20,11 +21,13 @@ export default function App() {
   const toggleSidebar = useCallback(() => setSidebarOpen((v) => !v), []);
   const location = useLocation();
   const isEditor = location.pathname.startsWith("/page/");
+  const isSharedView = location.pathname.startsWith("/share/");
   const currentPageId = isEditor ? location.pathname.split("/page/")[1] : undefined;
 
   const identity = useIdentity();
   const [onboardingOpen, setOnboardingOpen] = useState(false);
   useEffect(() => {
+    if (isSharedView) return;
     let seen = false;
     try {
       seen = localStorage.getItem(ONBOARDING_SEEN_KEY) === "1";
@@ -34,7 +37,7 @@ export default function App() {
     if (!seen && isDefaultIdentity(identity)) {
       setOnboardingOpen(true);
     }
-  }, [identity]);
+  }, [identity, isSharedView]);
 
   const closeOnboarding = useCallback(() => {
     try {
@@ -44,6 +47,15 @@ export default function App() {
     }
     setOnboardingOpen(false);
   }, []);
+
+  if (isSharedView) {
+    return (
+      <Routes>
+        <Route path="/share/:token" element={<SharedPageView />} />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    );
+  }
 
   return (
     <div className="wl-app">
@@ -99,6 +111,7 @@ export default function App() {
           <Routes>
             <Route path="/" element={<PageList />} />
             <Route path="/page/:id" element={<PageEditorView />} />
+            <Route path="/share/:token" element={<SharedPageView />} />
             <Route path="*" element={<Navigate to="/" replace />} />
           </Routes>
         </div>

@@ -377,6 +377,74 @@ erDiagram
 | ADR-005 | IndexedDB (idb-keyval) | localStorage, SessionStorage | Offline-first, нет лимита 5MB, асинхронные операции, cache-first + sync queue + recoverable conflict drafts |
 | ADR-006 | CSS-переменные (Design Kit) | Tailwind, styled-components | Единый источник истины из Figma, без runtime зависимостей |
 | ADR-007 | SSE для AI streaming | WebSocket, long polling | Стандарт HTTP, работает через Nginx, простой fallback |
+| ADR-008 | Иерархия страниц в UI (parentId + sortIndex, native HTML5 DnD) | react-dnd/dnd-kit, жёсткая древовидная структура на бэке | Нулевая стоимость зависимостей; `parentId` + `sortIndex` даёт дешёвое переупорядочивание и unlimited-глубину без рекурсивных CTE, а цикл-проверка при move защищает от порчи дерева |
+| ADR-009 | Reactive identity layer (`localStorage` + custom event + `storage` event) | React Context с провайдером поверх всего приложения, Zustand-store | Работает и в той же вкладке (custom event), и кросс-вкладочно (native `storage`), без глобального провайдера; `author` сохраняется в `SyncEntry` на момент оффлайн-правки и не перезаписывается при смене идентичности |
+| ADR-010 | Публичные read-only ссылки через token-based resolver (без cookies) | Signed URLs, per-user ACL, всем выдавать JWT | Анонимный просмотр без логина, токен 128-bit URL-safe base64, ручной revoke + optional TTL, cascade cleanup при удалении страницы, публичный DTO без `Page.id`/`revision` истории — минимальная поверхность утечки |
+
+## Публичный доступ (Share links)
+
+С A3 в WikiLive появился публичный read-only доступ к странице по ссылке
+(`/share/{token}`). Механизм задуман как способ показать страницу жюри,
+коллегам или клиенту без заведения им учётки.
+
+### Модель
+
+```
+share_links
+  id              uuid PK
+  page_id         uuid FK → wiki_pages(id)
+  token           varchar(64) UNIQUE   -- 16 байт энтропии, URL-safe base64
+  name            varchar(200)        -- опционально, «для жюри»
+  created_by      varchar(100)        -- ник автора ссылки
+  created_at      timestamptz
+  expires_at      timestamptz NULL    -- опциональный TTL
+  revoked_at      timestamptz NULL    -- ручной отзыв
+```
+
+- Токены генерируются `SecureRandom` + `Base64.getUrlEncoder().withoutPadding()`,
+  проверка уникальности через `UNIQUE (token)` + retry.
+- Максимум 50 активных ссылок на страницу — защита от случайного замусоривания.
+- Активность ссылки определяется `isActive(now)`: ни `revoked_at`, ни
+  `expires_at < now`.
+
+### API
+
+| Метод | Путь | Доступ | Назначение |
+|-------|------|--------|------------|
+| `POST` | `/api/pages/{pageId}/shares` | владелец страницы | создать новую ссылку |
+| `GET` | `/api/pages/{pageId}/shares` | владелец страницы | список всех ссылок страницы |
+| `DELETE` | `/api/pages/{pageId}/shares/{token}` | владелец страницы | ручной revoke |
+| `GET` | `/api/share/{token}` | **публично, без auth** | получить содержимое страницы |
+
+Публичный endpoint возвращает минимальный DTO (`PublicSharedPageResponse`):
+только `title`, `icon`, `cover*`, `content`, `revision`, `updatedAt` +
+метаданные ссылки (`sharedBy`, `shareName`, `sharedAt`, `expiresAt`).
+Внутренние `page.id`, история версий, список коллабораторов — **не экспонируются**.
+
+### Поведение при ошибках
+
+- `404` — токен никогда не существовал или страница удалена
+- `410 Gone` — ссылка отозвана или истёк `expires_at`
+
+Фронтенд (`SharedPageView`) различает эти состояния и показывает
+осмысленные русскоязычные экраны «Ссылка не найдена» / «Ссылка больше
+недоступна».
+
+### Целостность
+
+При удалении страницы (`PageService.delete`) сперва удаляются все
+связанные `share_links` через `ShareLinkRepository.deleteByPageId`,
+поэтому токенов-сирот не остаётся. Иерархическое удаление в `delete`
+делает это для всей вырезаемой ветки.
+
+### Read-only рендер
+
+`SharedPageView` конфигурирует TipTap с `editable: false`, а кастомный
+node view `EmbeddedTableView` проверяет `editor?.isEditable` в
+`startEdit`, так что inline-edit ячеек MWS Tables выключен. Главная
+страница (`App.tsx`) при `location.pathname.startsWith('/share/')`
+монтирует только `SharedPageView` — без сайдбара, топбара, модалей
+онбординга и всего остального UI-шума.
 
 ## Аутентификация и идентификация пользователей
 

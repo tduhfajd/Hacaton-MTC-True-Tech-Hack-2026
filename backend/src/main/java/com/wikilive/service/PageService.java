@@ -41,17 +41,20 @@ public class PageService {
     private final LinkIndexService linkIndex;
     private final com.wikilive.repo.CommentRepository comments;
     private final CollabStateRepository collabStates;
+    private final com.wikilive.repo.ShareLinkRepository shareLinks;
 
     public PageService(WikiPageRepository pages, PageLinkRepository pageLinks,
                        PageVersionRepository versions, LinkIndexService linkIndex,
                        com.wikilive.repo.CommentRepository comments,
-                       CollabStateRepository collabStates) {
+                       CollabStateRepository collabStates,
+                       com.wikilive.repo.ShareLinkRepository shareLinks) {
         this.pages = pages;
         this.pageLinks = pageLinks;
         this.versions = versions;
         this.linkIndex = linkIndex;
         this.comments = comments;
         this.collabStates = collabStates;
+        this.shareLinks = shareLinks;
     }
 
     @Transactional(readOnly = true)
@@ -160,6 +163,7 @@ public class PageService {
             pageLinks.deleteByFromPageId(pid);
             versions.deleteAll(versions.findByPageIdOrderByRevisionDesc(pid));
             collabStates.deleteById("wikilive-page-" + pid);
+            shareLinks.deleteByPageId(pid);
             pages.deleteById(pid);
         }
     }

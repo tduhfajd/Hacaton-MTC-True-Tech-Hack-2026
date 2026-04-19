@@ -37,6 +37,7 @@ class PageServiceHierarchyTest {
     @Mock private LinkIndexService linkIndex;
     @Mock private CommentRepository comments;
     @Mock private CollabStateRepository collabStates;
+    @Mock private com.wikilive.repo.ShareLinkRepository shareLinks;
 
     @InjectMocks private PageService service;
 
