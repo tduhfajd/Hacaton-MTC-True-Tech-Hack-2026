@@ -53,6 +53,7 @@ import Mention from "@tiptap/extension-mention";
 import { mentionSuggestion } from "./extensions/mentionSuggestion";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
+import { CollabPresence } from "./extensions/collabPresence";
 import { useWikiCollab } from "../../hooks/useWikiCollab";
 import { useCollabHealth } from "../../hooks/useCollabHealth";
 import { collabStatusColor, collabStatusLabel } from "../../lib/collabStatus";
@@ -402,6 +403,10 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           document: ydoc,
         }),
         CollaborationCursor.configure({
+          provider,
+          user: collabUser,
+        }),
+        CollabPresence.configure({
           provider,
           user: collabUser,
         }),

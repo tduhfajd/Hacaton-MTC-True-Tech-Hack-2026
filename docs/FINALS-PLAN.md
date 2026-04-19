@@ -401,19 +401,25 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 - Код: `DigestService.java`, `DigestController.java`, `DigestRequest.java`, `DigestResponse.java`, `TableSnapshotUtil.java`, `DigestPanel.tsx`, изменения в `FactCheckService` (переход на `TableSnapshotUtil`), `api.ts` (`requestDigest`), `PageEditorView.tsx` (новый таб).
 - Docs: ADR-018 (`docs/architecture.md`), TC-060 (`docs/MANUAL-TEST-SUITE.md`), эта запись Phase 5/D2 log.
 
-### D3 — C2 Cell-level presence (extended) ⬜
+### D3 — C2 Cell-level presence (extended) ✅
 
 **Идея:** во встроенных MWS Tables — Y.js awareness на уровне ячейки. Видно, кто сейчас редактирует ячейку. Расширенный scope (не минимальный) — обводка + dot-аватар + **имя в тултипе на hover**.
 
-**Scope:**
-- Расширяем `awareness` в Y.js: при фокусе на ячейке клиент публикует `{ cell: { tableId, recordId, fieldId } }`.
-- `EmbeddedTableView` слушает awareness других пользователей (не своих) и рисует:
-  - 2px border ячейки в цвете identity юзера.
-  - Mini dot-аватар (эмодзи + initial) в правом верхнем углу ячейки.
-  - Tooltip `@nickname` на hover по ячейке с индикатором.
-- Бэкенд не трогаем (чисто CRDT awareness-канал, уже работает на Hocuspocus).
+**Scope (done):**
+- Расширяем `awareness` в Y.js: при фокусе на ячейке клиент публикует `{ cellFocus: { tableId, recordId, fieldId } }` через `awareness.setLocalStateField("cellFocus", …)`. При `commitEdit` / `cancelEdit` / unmount — `null`, heartbeat Hocuspocus'а убирает «мёртвых» пиров за ≤30 секунд.
+- Новый TipTap-extension **`CollabPresence`** (`frontend/src/components/editor/extensions/collabPresence.ts`) хранит `HocuspocusProvider` и `CollabUser` в `editor.storage.collabPresence` → `NodeView` (`EmbeddedTableView`) получает presence без прокидывания через options или React-context. Подключён в `PageEditor.tsx` рядом с `Collaboration` / `CollaborationCursor`.
+- `EmbeddedTableView.tsx` в Grid-режиме:
+  - Слушает `awareness.on("change", sync)`, фильтрует свой `clientID`, собирает `Map<record\0field, RemoteCellFocus>`.
+  - Ячейка под чужим фокусом рисует `inset 0 0 0 2px <peer.color>`, лёгкий alpha-fill `<peer.color>14`, dot-аватар 14×14 в правом-верхнем углу с первой буквой ника, tooltip `«{name} редактирует эту ячейку»`.
+  - Свой собственный фокус (`editCell`) подсвечивается обычным «editing input»-стилем, не перекрывается presence.
+- Бэкенд не тронут — чистый CRDT awareness-канал поверх существующего Hocuspocus.
 
-**Артефакты:** расширение `collab/awareness.ts` (или аналог), `EmbeddedTableView` patch, CSS для border/avatar, ADR-019, TC-061 (два окна → фокус на разных ячейках → обводки + hover-tooltip).
+**E2E / verification:**
+- `npm run build` (frontend) — зелёный (1.42s, CSS 20.96 КБ, JS 895 КБ).
+- `ReadLints` на `EmbeddedTableView.tsx`, `PageEditor.tsx`, `extensions/collabPresence.ts` — чисто.
+- Manual smoke (двумя окнами) фиксируется в TC-061: двойной клик в A → подсветка в B, `Esc`/`Enter` → чисто, закрытие вкладки A → чисто за ≤30 с.
+
+**Артефакты:** `frontend/src/components/editor/extensions/collabPresence.ts` (new), `frontend/src/components/editor/EmbeddedTableView.tsx` (patch: presence-хук + cell overlay), `frontend/src/components/editor/PageEditor.tsx` (patch: регистрация extension), ADR-019, TC-061. Никаких backend-изменений, никаких миграций БД.
 
 ### D4 — Landing + onboarding tour ⬜
 
