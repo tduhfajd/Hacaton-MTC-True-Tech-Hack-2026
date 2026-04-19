@@ -47,6 +47,7 @@ import { mentionSuggestion } from "./extensions/mentionSuggestion";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import { useWikiCollab } from "../../hooks/useWikiCollab";
+import { collabStatusColor, collabStatusLabel } from "../../lib/collabStatus";
 import { useIdentity } from "../../hooks/useIdentity";
 import { tipTapToMarkdown, downloadMarkdown, copyMarkdown, exportPdf } from "../../lib/exportMarkdown";
 import { markdownToHtml } from "../../lib/markdownToHtml";
@@ -91,7 +92,29 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const navigate = useNavigate();
 
   const collabUser = useIdentity();
-  const { ydoc, provider, status: collabStatus, peers } = useWikiCollab(page.id, collabUser);
+  const { ydoc, provider, status: collabStatus, attempts: collabAttempts, collabState, peers } =
+    useWikiCollab(page.id, collabUser);
+  const [showCollabRecoveryBanner, setShowCollabRecoveryBanner] = useState(false);
+  const prevCollabStatus = useRef(collabStatus);
+
+  useEffect(() => {
+    const prev = prevCollabStatus.current;
+    // Going from connected to anything else: user keeps editing locally.
+    // We don't pop a banner here — the compact status line already flips.
+    // Going from a non-connected state back to connected: briefly reassure user.
+    if (prev !== "connected" && collabStatus === "connected" && collabState.everConnected && collabAttempts === 0) {
+      // everConnected gate skips the banner on first-ever connect.
+      // attempts==0 after the reducer merge means a clean restore.
+      // In practice this fires when we transition reconnecting/offline → connected.
+      if (prev === "reconnecting" || prev === "offline") {
+        setShowCollabRecoveryBanner(true);
+        const t = setTimeout(() => setShowCollabRecoveryBanner(false), 4000);
+        prevCollabStatus.current = collabStatus;
+        return () => clearTimeout(t);
+      }
+    }
+    prevCollabStatus.current = collabStatus;
+  }, [collabStatus, collabAttempts, collabState.everConnected]);
 
   const navigateRef = useRef(navigate);
   navigateRef.current = navigate;
@@ -729,12 +752,8 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           ? "Несохранённые изменения"
           : "Ошибка сохранения";
 
-  const collabColor =
-    collabStatus === "connected"
-      ? "var(--color-success)"
-      : collabStatus === "connecting"
-        ? "var(--color-warning)"
-        : "var(--color-error)";
+  const collabColor = collabStatusColor(collabStatus);
+  const collabLabel = collabStatusLabel(collabState);
 
   return (
     <div>
@@ -759,6 +778,21 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         <div className="wl-banner wl-banner-warning" style={{ marginBottom: 12 }}>
           <span>⚡</span>
           Нет сети — изменения останутся локально (IndexedDB). При появлении связи — ⌘S.
+        </div>
+      )}
+
+      {online && collabStatus === "offline" && (
+        <div className="wl-banner wl-banner-warning" style={{ marginBottom: 12 }}>
+          <span>🔌</span>
+          Collab-сервер недоступен — продолжайте редактировать, правки сохраняются локально.
+          Подключение восстановится автоматически{collabAttempts > 0 ? ` (попыток: ${collabAttempts})` : ""}.
+        </div>
+      )}
+
+      {showCollabRecoveryBanner && (
+        <div className="wl-banner wl-banner-info" style={{ marginBottom: 12 }}>
+          <span>✅</span>
+          Соединение с collab-сервером восстановлено — курсоры и awareness снова онлайн.
         </div>
       )}
 
@@ -799,8 +833,11 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         <span>rev {revision}</span>
         <span>·</span>
         <div style={{ display: "flex", alignItems: "center", gap: 4 }}>
-          <span style={{ width: 6, height: 6, borderRadius: "50%", background: collabColor, display: "inline-block", flexShrink: 0 }} />
-          <span>{collabStatus === "connected" ? "Collab онлайн" : collabStatus === "connecting" ? "Подключение…" : "Collab offline"}</span>
+          <span
+            style={{ width: 6, height: 6, borderRadius: "50%", background: collabColor, display: "inline-block", flexShrink: 0 }}
+            title={collabLabel}
+          />
+          <span>{collabLabel}</span>
         </div>
 
         {peers.length > 0 && (
