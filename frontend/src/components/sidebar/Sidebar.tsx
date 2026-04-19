@@ -285,7 +285,10 @@ export function Sidebar({ open }: Props) {
   );
 
   return (
-    <aside className={`wl-sidebar${open ? "" : " collapsed"}`}>
+    <aside
+      className={`wl-sidebar${open ? "" : " collapsed"}`}
+      data-tour="sidebar"
+    >
       <div className="wl-sidebar-header">
         <span
           style={{
