@@ -310,7 +310,11 @@ export function Sidebar({ open }: Props) {
             marginBottom: 4,
           }}
         >
-          <div className="wl-sidebar-section-title" style={{ margin: 0 }}>
+          <div
+            className="wl-sidebar-section-title"
+            style={{ margin: 0 }}
+            title="Навести на страницу → ＋ — добавить вложенную. Правый клик — меню. Drag-and-drop — переместить/вложить."
+          >
             Страницы
           </div>
           <button
@@ -320,9 +324,22 @@ export function Sidebar({ open }: Props) {
             disabled={creating}
             style={{ fontSize: 18, padding: "2px 6px", lineHeight: 1 }}
             title="Новая страница в корне"
+            aria-label="Новая страница в корне"
           >
             +
           </button>
+        </div>
+
+        <div
+          style={{
+            fontSize: 11,
+            color: "var(--color-text-tertiary)",
+            marginBottom: 8,
+            lineHeight: 1.4,
+          }}
+        >
+          Навести на страницу → <strong>＋</strong> — создать вложенную. Правый
+          клик — меню. Drag &amp; drop — переместить или вложить.
         </div>
 
         {pages === null && <PageListSkeleton />}
@@ -602,17 +619,23 @@ function TreeRow({
         <button
           type="button"
           className="wl-btn wl-btn-ghost wl-tree-add"
-          onClick={onAddSubpage}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            onAddSubpage();
+          }}
           style={{
             fontSize: 14,
             padding: "0 6px",
             lineHeight: 1,
-            opacity: 0,
-            transition: "opacity var(--transition-fast)",
+            opacity: 0.35,
+            transition: "opacity var(--transition-fast), background var(--transition-fast)",
+            color: "var(--color-text-tertiary)",
           }}
-          title="Новая вложенная страница"
+          title="Создать вложенную страницу"
+          aria-label="Создать вложенную страницу"
         >
-          +
+          ＋
         </button>
       </div>
     </li>

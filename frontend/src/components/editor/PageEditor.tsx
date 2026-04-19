@@ -11,6 +11,7 @@ import GlobalDragHandle from "tiptap-extension-global-drag-handle";
 import type { Page } from "../../api";
 import {
   createComment,
+  createPage,
   getPage,
   savePage,
   deletePage,
@@ -846,6 +847,24 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         <button type="button" className="wl-btn wl-btn-ghost" onClick={() => exportPdf(titleRef.current)} style={{ fontSize: 11 }} title="PDF">↓ PDF</button>
 
         <button type="button" className="wl-btn wl-btn-ghost" onClick={() => setHelpOpen(true)} style={{ fontSize: 11 }} title="Горячие клавиши">⌨</button>
+
+        <button
+          type="button"
+          className="wl-btn wl-btn-secondary"
+          onClick={async () => {
+            try {
+              const child = await createPage(undefined, page.id);
+              globalThis.dispatchEvent(new CustomEvent("wiki-tree-changed"));
+              navigate(`/page/${child.id}`);
+            } catch (e) {
+              alert(`Не удалось создать подстраницу: ${String(e)}`);
+            }
+          }}
+          style={{ fontSize: 11 }}
+          title="Создать вложенную страницу под этой"
+        >
+          + Подстраница
+        </button>
 
         {onDeleted && (
           <button type="button" className="wl-btn wl-btn-ghost" onClick={async () => {
