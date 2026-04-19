@@ -558,6 +558,52 @@ a:hover {
   margin-top: var(--space-2);
 }
 
+.wl-tree-row:hover {
+  background: var(--color-bg-secondary);
+}
+
+.wl-tree-row:hover .wl-tree-add {
+  opacity: 1 !important;
+}
+
+.wl-breadcrumbs {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+  min-width: 0;
+  overflow: hidden;
+}
+
+.wl-breadcrumbs a {
+  color: var(--color-text-tertiary);
+  text-decoration: none;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 160px;
+}
+
+.wl-breadcrumbs a:hover {
+  color: var(--color-text-primary);
+}
+
+.wl-breadcrumbs .wl-breadcrumb-current {
+  color: var(--color-text-primary);
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 260px;
+}
+
+.wl-breadcrumbs .wl-breadcrumb-sep {
+  user-select: none;
+  color: var(--color-text-tertiary);
+  opacity: 0.6;
+}
+
 .wl-main {
   flex: 1;
   min-width: 0;

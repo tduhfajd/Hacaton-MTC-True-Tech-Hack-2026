@@ -1,4 +1,4 @@
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import { Link, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import { PageList } from "./pages/PageList";
 import { PageEditorView } from "./pages/PageEditorView";
@@ -6,6 +6,7 @@ import { Sidebar } from "./components/sidebar/Sidebar";
 import { GraphModal } from "./components/graph/GraphModal";
 import { SearchPalette } from "./components/SearchPalette";
 import { useOfflineSync } from "./hooks/useOfflineSync";
+import { listPagesTree, type PageSummary } from "./api";
 
 export default function App() {
   useOfflineSync();
@@ -32,8 +33,8 @@ export default function App() {
             {sidebarOpen ? "◀" : "☰"}
           </button>
 
-          {isEditor ? (
-            <Breadcrumbs />
+          {isEditor && currentPageId ? (
+            <Breadcrumbs pageId={currentPageId} />
           ) : (
             <span
               style={{
@@ -86,30 +87,76 @@ export default function App() {
   );
 }
 
-function Breadcrumbs() {
+/**
+ * Live breadcrumbs for the current page, rendered as `Страницы / … / Title`.
+ *
+ * Data sourcing: the Sidebar owns the tree fetch and emits a
+ * `wiki-tree-snapshot` CustomEvent whenever it refreshes. We listen for that
+ * and fall back to a one-shot `listPagesTree()` fetch on mount (e.g. if the
+ * sidebar has not dispatched yet, or on direct deep-link load).
+ */
+function Breadcrumbs({ pageId }: { pageId: string }) {
+  const [pagesIndex, setPagesIndex] = useState<Map<string, PageSummary> | null>(null);
+
+  useEffect(() => {
+    const onSnapshot = (e: Event) => {
+      const list = (e as CustomEvent).detail as PageSummary[] | undefined;
+      if (!list) return;
+      setPagesIndex(new Map(list.map((p) => [p.id, p])));
+    };
+    globalThis.addEventListener("wiki-tree-snapshot", onSnapshot);
+    return () => globalThis.removeEventListener("wiki-tree-snapshot", onSnapshot);
+  }, []);
+
+  useEffect(() => {
+    if (pagesIndex) return;
+    let cancelled = false;
+    listPagesTree()
+      .then((list) => {
+        if (!cancelled) setPagesIndex(new Map(list.map((p) => [p.id, p])));
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [pagesIndex]);
+
+  const chain: PageSummary[] = [];
+  if (pagesIndex) {
+    const seen = new Set<string>();
+    let cur: PageSummary | undefined = pagesIndex.get(pageId);
+    while (cur && !seen.has(cur.id)) {
+      seen.add(cur.id);
+      chain.unshift(cur);
+      cur = cur.parentId ? pagesIndex.get(cur.parentId) : undefined;
+    }
+  }
+
   return (
-    <nav
-      style={{
-        display: "flex",
-        alignItems: "center",
-        gap: 6,
-        fontSize: 13,
-        color: "var(--color-text-tertiary)",
-      }}
-    >
-      <Link
-        to="/"
-        style={{
-          color: "var(--color-text-tertiary)",
-          textDecoration: "none",
-        }}
-      >
-        Страницы
-      </Link>
-      <span style={{ userSelect: "none" }}>/</span>
-      <span style={{ color: "var(--color-text-secondary)" }}>
-        Редактирование
-      </span>
+    <nav className="wl-breadcrumbs" aria-label="Хлебные крошки">
+      <Link to="/">Страницы</Link>
+      {chain.length > 0 && <span className="wl-breadcrumb-sep">/</span>}
+      {chain.map((p, idx) => {
+        const isLast = idx === chain.length - 1;
+        const label = `${p.icon ? p.icon + " " : ""}${p.title || "Без названия"}`;
+        return (
+          <span key={p.id} style={{ display: "inline-flex", alignItems: "center", gap: 6, minWidth: 0 }}>
+            {isLast ? (
+              <span className="wl-breadcrumb-current" title={p.title || "Без названия"}>
+                {label}
+              </span>
+            ) : (
+              <Link to={`/page/${p.id}`} title={p.title || "Без названия"}>
+                {label}
+              </Link>
+            )}
+            {!isLast && <span className="wl-breadcrumb-sep">/</span>}
+          </span>
+        );
+      })}
+      {pagesIndex && chain.length === 0 && (
+        <span className="wl-breadcrumb-current">Страница</span>
+      )}
     </nav>
   );
 }

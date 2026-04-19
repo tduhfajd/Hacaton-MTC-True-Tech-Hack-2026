@@ -34,6 +34,17 @@ public class WikiPage {
     @Column(name = "is_favorite", nullable = false)
     private boolean favorite = false;
 
+    @Column(name = "parent_id")
+    private UUID parentId;
+
+    /**
+     * Relative order among siblings under the same {@code parentId}.
+     * Using a double makes it cheap to insert between existing siblings —
+     * just take the average of the two neighbours' sort_index values.
+     */
+    @Column(name = "sort_index")
+    private Double sortIndex;
+
     @Column(nullable = false)
     private int revision = 1;
 
@@ -51,6 +62,9 @@ public class WikiPage {
         }
         if (createdAt == null) {
             createdAt = now;
+        }
+        if (sortIndex == null) {
+            sortIndex = (double) now.toEpochMilli();
         }
         updatedAt = now;
     }
@@ -84,6 +98,10 @@ public class WikiPage {
     public void setCoverValue(String coverValue) { this.coverValue = coverValue; }
     public boolean isFavorite() { return favorite; }
     public void setFavorite(boolean favorite) { this.favorite = favorite; }
+    public UUID getParentId() { return parentId; }
+    public void setParentId(UUID parentId) { this.parentId = parentId; }
+    public Double getSortIndex() { return sortIndex; }
+    public void setSortIndex(Double sortIndex) { this.sortIndex = sortIndex; }
 
     public String getContent() {
         return content;

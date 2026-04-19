@@ -5,6 +5,8 @@ export type PageSummary = {
   favorite?: boolean;
   revision: number;
   updatedAt: string;
+  parentId?: string | null;
+  sortIndex?: number | null;
 };
 
 export type Page = PageSummary & {
@@ -37,17 +39,37 @@ export async function listPagesPaged(page: number, size = 30): Promise<PagedResu
   return r.json();
 }
 
+export async function listPagesTree(): Promise<PageSummary[]> {
+  const r = await fetch(`${base}/api/pages/tree`);
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
 export async function getPage(id: string): Promise<Page> {
   const r = await fetch(`${base}/api/pages/${id}`);
   if (!r.ok) throw new Error(await r.text());
   return r.json();
 }
 
-export async function createPage(title?: string): Promise<Page> {
+export async function createPage(title?: string, parentId?: string): Promise<Page> {
   const r = await fetch(`${base}/api/pages`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ title: title ?? "Новая страница" }),
+    body: JSON.stringify({ title: title ?? "Новая страница", parentId: parentId ?? null }),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+export async function movePage(
+  id: string,
+  parentId: string | null,
+  afterSiblingId: string | null
+): Promise<Page> {
+  const r = await fetch(`${base}/api/pages/${id}/move`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ parentId, afterSiblingId }),
   });
   if (!r.ok) throw new Error(await r.text());
   return r.json();
