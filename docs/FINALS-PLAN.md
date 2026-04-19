@@ -2,7 +2,7 @@
 title: WikiLive — план финала хакатона
 status: active
 owner: AI-dev (Cursor agent)
-last_updated: 2026-04-19 (A4 done)
+last_updated: 2026-04-19 (A4 + A4.1 done)
 ---
 
 # FINALS-PLAN — план работ для финала хакатона
@@ -141,6 +141,42 @@ last_updated: 2026-04-19 (A4 done)
 - E2E crash-тест (Playwright + `docker compose stop collab` / `start collab`): подтверждён переход `connected → reconnecting → offline`, локальное редактирование во время offline, автоматический re-connect и появление recovery-баннера. Логи collab показывают весь жизненный цикл в JSON.
 
 **Критерий готовности:** scenario из TC-054 воспроизводится локально, правки не теряются, UI честно отражает состояние.
+
+### A4.1 — CRDT snapshot persistence: `@Lob` → BYTEA + degraded health-баннер ✅
+
+**Проблема:** во время A4-прогона в `docker compose logs collab` вылезал `{"evt":"save_error","status":500,...}` на каждом `onStoreDocument`. В backend-логах: `ERROR: column "yjs_state" is of type bytea but expression is of type bigint (SQLState: 42804)`. Проверка `SELECT count(*) FROM collab_states` — 0 строк. То есть **вся collaborative-история (Y.js snapshot) не сохранялась**: пока collab-процесс жив — всё ок, но при его рестарте восстанавливалась только база из REST-autosave, без awareness-merged state. Плюс пользователь никак не видел эту деградацию — UI показывал `• Collab онлайн`, а бэкенд втихаря отказывал.
+
+**Root cause:** в `CollabState.java` поле `private byte[] yjsState` было помечено `@Lob`. Hibernate 6 на Postgres с `@Lob byte[]` переключает binding на `pg_largeobject` (LOB через OID), ожидая колонку типа `oid` (= `bigint`-reference). Наша же колонка создана как `BYTEA`. Отсюда `SQLState 42804` на каждом `save`. Это хорошо известная ловушка перехода Hibernate 5 → 6: в 5 `@Lob byte[]` работал как `BYTEA`, в 6 — нет. Корректный binding в 6 для Postgres — plain `byte[]` без `@Lob`, он биндится как `BYTEA` напрямую.
+
+**Что сделано:**
+
+- **Backend (`backend/src/main/java/com/wikilive/model/CollabState.java`):**
+  - Убрал `@Lob` с поля `yjsState`, явно указал `@Column(name = "yjs_state", columnDefinition = "BYTEA")`.
+  - Добавил развёрнутый комментарий, объясняющий ловушку, чтобы никто не добавил `@Lob` обратно «для порядка».
+- **Backend tests (`backend/src/test/java/com/wikilive/controller/CollabControllerTest.java`):**
+  - Новый `@ExtendWith(MockitoExtension.class)` тест на `CollabController`: `load` round-trip байтов, 204 на missing, `store` создаёт строку при отсутствии и перезаписывает при наличии, `delete` вызывает `deleteById`. Test-container'ы умышленно не подключал — для ловли конкретно `@Lob`-регресса достаточно `@Column` на entity + smoke-тест round-trip через живой Postgres (см. curl-шаги ниже).
+- **Collab (`collab/server.mjs`):**
+  - Ввёл in-memory счётчик `storeHealth = { totalOk, totalFailed, consecutiveFailures, lastOkAt, lastFailureAt, lastFailureReason }`. `recordStoreOk()` сбрасывает `consecutiveFailures` и обновляет `lastOkAt`, `recordStoreFailure(reason)` инкрементит и пишет последний `reason`. `saveState()` теперь на каждом результате `fetch` вызывает соответствующий helper (HTTP non-2xx → `http_<status>`, `throw` → текст ошибки).
+  - `/health` endpoint обогащён: отдаёт `{status: "ok"|"degraded", active, backend, store: {...}}`. `degraded` включается при `consecutiveFailures ≥ 3` — чтобы не мигать баннером на единичном transient'е.
+- **Frontend (`frontend/src/hooks/useCollabHealth.ts`):**
+  - Новый hook. Поллит `/collab/health` каждые 15 с, но только пока `enabled=true` (т.е. только когда websocket в `connected` — нет смысла долбить health, когда collab уже явно в `reconnecting/offline`, за это отвечает TC-054). Возвращает `{status: "ok"|"degraded"|"unreachable"|"unknown", active, store, fetchedAt}`. Network error → `unreachable`, без бесконечных ретраев — просто ждём следующий tick.
+- **Frontend (`frontend/src/components/editor/PageEditor.tsx`):**
+  - Подключил `useCollabHealth(collabStatus === "connected")`.
+  - `crdtPersistDegraded = health.status === "degraded" || (store?.consecutiveFailures ?? 0) >= 3`.
+  - Новый жёлтый `wl-banner-warning` показывается только при `online && collabStatus === "connected" && crdtPersistDegraded`:
+    `⚠️ Collab-сервер работает, но CRDT-snapshot не сохраняется (N ошибок подряд). Текст всё ещё уходит в backend через автосейв, но история совместного редактирования может потеряться при перезапуске сервера. Сообщите админу.`
+    В `title` баннера — `lastFailureReason` (для быстрой диагностики наведением курсора).
+- **Docs:**
+  - `docs/architecture.md` — добавил `ADR-011` (plain `byte[]` + `BYTEA` + пассивный health).
+  - `docs/MANUAL-TEST-SUITE.md` — новый `TC-055`: полный цикл «ok → stop backend → degraded-баннер → start backend → recovery», с проверкой реального `octet_length(yjs_state)` в Postgres.
+
+**Тесты:**
+
+- `./mvnw test` → `CollabControllerTest` (5 new) + существующие suites — все зелёные.
+- **curl round-trip** через Nginx (`http://localhost:3000/api/collab/<doc>`): `PUT` с бинарным телом → `GET` возвращает ровно те же байты → в Postgres `octet_length(yjs_state)` совпадает. Это и есть практическая проверка, что BYTEA binding работает.
+- **E2E (Playwright + docker compose)**: открыл страницу, вставил `[crdt-persist-check-ok]`, `/collab/health` → `store.ok: 1`, `failed: 0`, в базе `octet_length=555` (было 516). `docker compose stop backend`, 3 правки с паузой ~3 с → `/collab/health` показывает `status:"degraded"`, `consecutiveFailures:3`, `lastFailureReason:"fetch failed"`. В UI в течение следующего 15-с tick'а появляется жёлтый баннер. `docker compose start backend`, ещё одна правка → `status:"ok"`, `consecutiveFailures:0`, `store.ok:2`, баннер уходит, текст всех правок (` x y z ok`) на месте.
+
+**Критерий готовности:** `SELECT count(*), max(octet_length(yjs_state)) FROM collab_states` > 0 после одной правки, TC-055 проходит end-to-end, баннер появляется и уходит без ручного reload.
 
 ### A5 — Demo script dry-run ⏸️ (отложено до Phase 6)
 
@@ -329,7 +365,7 @@ last_updated: 2026-04-19 (A4 done)
 
 ## Прогресс
 
-Последнее обновление: A4 завершён. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6).
+Последнее обновление: A4 + A4.1 завершены. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6).
 
 ### Phase 1 log
 
@@ -338,4 +374,5 @@ last_updated: 2026-04-19 (A4 done)
 - `feature/A2-identity` → merged в `main`: identity layer (ник, цвет, эмодзи-аватар, onboarding, передача `author` в сохранения и коммиты).
 - `feature/A3-share-links` → merged в `main`: публичные read-only ссылки (`/share/{token}`), ShareModal, backend share-сервис с тестами.
 - `feature/A4-collab-resilience` → merged в `main`: `collabStatus` reducer + unit-тесты, богатый индикатор и баннеры в `PageEditor`, структурированные JSON-логи в `collab/server.mjs`, TC-054 в `MANUAL-TEST-SUITE.md`.
+- `feature/A4-collab-crdt-persist` → merged в `main`: `@Lob` → plain `byte[]` в `CollabState` (фикс `SQLState 42804` на `onStoreDocument`), `CollabControllerTest` (round-trip), `store.ok/failed/consecutiveFailures` в `/collab/health`, `useCollabHealth` + жёлтый warning-баннер при degraded CRDT persistence, ADR-011 в `architecture.md`, TC-055 в `MANUAL-TEST-SUITE.md`.
 - Далее: Phase 2 (B1 — Live data bindings).

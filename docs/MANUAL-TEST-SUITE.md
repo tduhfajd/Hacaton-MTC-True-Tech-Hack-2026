@@ -1113,6 +1113,44 @@ docker compose restart collab
 - Если `attempts` растёт бесконечно без перехода в `offline`, зафиксировать backend/collab logs и сравнить с `OFFLINE_ATTEMPT_THRESHOLD` в `frontend/src/lib/collabStatus.ts`.
 - Если recovery-баннер не появился — проверить, что `provider` успевает перейти в `connected` (ping backend: `curl http://localhost:1234/`).
 
+### TC-055: CRDT snapshot persistence и degraded-баннер
+
+- Priority: `P0`
+- Covers: `UC-CL-02`, `UC-AD-01`
+- Scenario: проверяем, что CRDT-снапшоты реально сохраняются в Postgres (а не теряются в логах), и что при деградации backend'а пользователь получает явный warning-баннер (не только «молчаливый» 500 в логах collab).
+
+#### Preconditions
+
+- Стек запущен (`docker compose up -d`), страница открыта, `• Collab онлайн`.
+- Таблица `collab_states` доступна через `docker compose exec db psql -U wikilive -d wikilive`.
+
+#### Steps
+
+1. Напечатать любой текст в редакторе, подождать ~3 с (Hocuspocus debounce).
+2. Проверить: `docker compose logs collab --tail 5 | grep store_document` — должен быть `"ok":true`.
+3. Проверить: `curl http://localhost:3000/collab/health` → `status: "ok"`, `store.ok ≥ 1`, `consecutiveFailures: 0`.
+4. Проверить: `SELECT document_name, octet_length(yjs_state) FROM collab_states;` — строка есть, `octet_length` > 0.
+5. Выполнить `docker compose stop backend` (только backend, collab и frontend продолжают работать).
+6. Напечатать 3–5 символов в редакторе, каждый раз ждать ~3 с.
+7. `curl http://localhost:3000/collab/health` → `status: "degraded"`, `consecutiveFailures ≥ 3`, `lastFailureReason: "fetch failed"`.
+8. В течение 15 с UI поллит health — появляется жёлтый баннер:
+   `⚠️ Collab-сервер работает, но CRDT-snapshot не сохраняется (N ошибок подряд)…`
+9. Выполнить `docker compose start backend`, дождаться `healthy`.
+10. Напечатать ещё что-нибудь, подождать ~3 с.
+11. В следующий poll-цикл (≤ 15 с) баннер исчезает, `status: "ok"`, `consecutiveFailures: 0`.
+
+#### Expected Result
+
+- Шаг 4 доказывает, что Y.js snapshot реально физически лежит в `collab_states.yjs_state` (а не теряется из-за `@Lob`/OID-бага).
+- Баннер появляется только после **3 подряд** неудач — transient hiccup (например, 1 неудачный `fetch`) не должен его триггерить.
+- После восстановления backend'а `store.ok` растёт, баннер уходит, никаких «фантомных» degraded-состояний не остаётся.
+- В логах collab видны `{"evt":"save_error",...}` события во время простоя backend'а и `{"evt":"store_document","ok":true}` после восстановления.
+
+#### Edge-cases to record
+
+- Если `octet_length` даёт `NULL` или колонка читается как `bigint` — регрессия `ADR-011`: проверить, что в `CollabState.java` нет `@Lob`.
+- Если баннер не появляется после 3+ ошибок — проверить, что `/collab/health` проксируется через Nginx (`curl http://localhost:3000/collab/health`), и что `useCollabHealth` поллится (DevTools → Network).
+
 ---
 
 ## 4. Командный прогон перед сдачей
