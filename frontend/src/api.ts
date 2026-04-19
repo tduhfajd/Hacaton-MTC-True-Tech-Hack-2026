@@ -332,6 +332,36 @@ export async function factCheck(
   return r.json();
 }
 
+export type DigestTableRef = {
+  tableId: string;
+  fieldHints?: string[] | null;
+};
+
+export type DigestSummary = {
+  changed: string[];
+  needsAttention: string[];
+  recommendations: string[];
+};
+
+export type DigestResponseDto = {
+  ok: boolean;
+  summary: DigestSummary | null;
+  error: string | null;
+};
+
+export async function requestDigest(
+  tables: DigestTableRef[],
+  timeWindowHours?: number
+): Promise<DigestResponseDto> {
+  const r = await fetch(`${base}/api/ai/digest`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ tables, timeWindowHours: timeWindowHours ?? null }),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
 export async function getBacklinks(pageId: string): Promise<PageSummary[]> {
   const r = await fetch(`${base}/api/pages/${encodeURIComponent(pageId)}/backlinks`);
   if (!r.ok) throw new Error(await r.text());

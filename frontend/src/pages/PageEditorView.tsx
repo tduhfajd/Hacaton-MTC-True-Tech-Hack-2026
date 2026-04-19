@@ -8,9 +8,10 @@ import { BacklinksPanel } from "../components/sidebar/BacklinksPanel";
 import { VersionsPanel } from "../components/sidebar/VersionsPanel";
 import { CommentsPanel } from "../components/sidebar/CommentsPanel";
 import { FactCheckPanel } from "../components/sidebar/FactCheckPanel";
+import { DigestPanel } from "../components/sidebar/DigestPanel";
 import { TableOfContents } from "../components/editor/TableOfContents";
 
-type SideTab = "toc" | "backlinks" | "comments" | "versions" | "facts";
+type SideTab = "toc" | "backlinks" | "comments" | "versions" | "facts" | "digest";
 
 export function PageEditorView() {
   const { id } = useParams<{ id: string }>();
@@ -127,12 +128,16 @@ export function PageEditorView() {
           <TabButton active={activeTab === "facts"} onClick={() => setActiveTab("facts")} title="Fact-check">
             ✓
           </TabButton>
+          <TabButton active={activeTab === "digest"} onClick={() => setActiveTab("digest")} title="Дневной дайджест">
+            ⚡
+          </TabButton>
         </div>
 
         <div style={{ padding: 14 }}>
           {activeTab === "toc" && <TableOfContents editor={editorInstance} />}
           {activeTab === "backlinks" && <BacklinksPanel pageId={page.id} />}
           {activeTab === "comments" && <CommentsPanel pageId={page.id} />}
+          {activeTab === "digest" && <DigestPanel editor={editorInstance} />}
           {activeTab === "versions" && (
             <VersionsPanel
               pageId={page.id}

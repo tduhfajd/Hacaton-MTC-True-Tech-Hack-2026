@@ -380,19 +380,26 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 - Docs: ADR-016 (seed architecture), ADR-017 (fact-check resilience), эта запись Phase 5 log.
 - Backend tests: 90 + 3 новых = **93 зелёных**. Seed-стенд сверен программно: 25 задач (10 done / 12 in-progress / 3 todo), 8 рисков (1 critical / 3 high / 2 medium / 2 low, 5 open / 3 mitigated), 3 просроченных задачи (`Пагинация в embedded tables` / `Импорт Markdown файлов` / `Ретроспектива спринта`), 4 строки команды.
 
-### D2 — Daily Digest ⬜
+### D2 — Daily Digest ✅
 
-**Идея:** одной кнопкой получить LLM-саммари всех встроенных таблиц текущей страницы: что изменилось, что требует внимания, рекомендации. Прячется в той же панели справа, что C1, вставляется в документ одной кнопкой.
+**Идея:** одной кнопкой получить LLM-саммари всех встроенных таблиц текущей страницы: что изменилось, что требует внимания, рекомендации. Живёт в собственной панели сайдбара, вставляется в документ одной кнопкой.
 
-**Scope:**
-- Backend: `POST /api/ai/digest` (DTO `{ tables: [{ tableId, fieldHints? }], timeWindowHours? }`) → LLM возвращает `{ ok, summary: { changed, needsAttention, recommendations }, error? }`.
-  - Переиспользуем compact-snapshot из `FactCheckService` (общий utility класс `TableSnapshotUtil` — рефакторинг).
-  - Если в записях нет `updatedAt`-поля → fallback «последние N записей».
-  - Тот же error-contract что и у остальных AI-фич (`ok:false` + `error`, никаких 500-ок).
-- Frontend: новый таб **⚡ Digest** в `PageEditorView` (рядом с C1). Панель `DigestPanel.tsx`: кнопка «Сгенерировать дайджест», три блока результата (changed / needs attention / recommendations), кнопка **«Вставить в документ»** → конвертит результат в блок внутри страницы.
-- Backend tests: `DigestServiceTest` (happy + AI off + empty tables + unknown tableId + LLM invalid JSON).
+**Scope (done):**
+- Backend: `POST /api/ai/digest` (DTO `DigestRequest{ tables:[{tableId,fieldHints?}], timeWindowHours? }`) → `DigestResponse{ ok, summary:{changed,needsAttention,recommendations}, error? }`.
+  - Compact-snapshot вытащен в отдельный Spring `@Component` `TableSnapshotUtil` — общий с `FactCheckService`. Сигнатура `Snapshot snapshot(TableSummaryDto meta, List<String> fieldHints, int cap)` + `jsonToPlain` для мультиселекта/attachments.
+  - `max_tokens=2200` + forgiving stream-parser `salvageArrays` — тот же паттерн, что ADR-017, но обобщён: обрыв в одном массиве не убивает два других.
+  - System-prompt с few-shot-примером учит модель использовать **агрегаты** («в работе 5 задач, 2 из них P0») вместо перечисления recordId — без этого MWS GPT вываливал один гигантский bullet и упирался в лимит токенов даже на 2200.
+  - Единый error-contract: AI off / пусто / unknown tableId / upstream 502 / invalid JSON → `200 OK` + `ok:false` + `error`.
+- Frontend: новый таб **⚡** в `PageEditorView` (рядом с ✓). `DigestPanel.tsx` отрисовывает три блока с разным tone'ом (accent / warning / muted), кнопка **«Вставить в документ»** собирает TipTap-JSON `heading(2) "📊 Дайджест · YYYY-MM-DD"` + три пары `heading(3)` + `bulletList` и кладёт в редактор одной `insertContent` командой — попадает в undo-стек и синкается через Y.js.
+- Backend tests: `DigestServiceTest` (12 штук) + рефакторинг `FactCheckServiceTest` под новый конструктор. Итого **106 тестов зелёных**.
 
-**Артефакты:** `DigestService`, `DigestController`, `DigestPanel.tsx`, `TableSnapshotUtil` (рефакторинг общий с `FactCheckService`), ADR-018, TC-060.
+**E2E verify (seed-стенд):**
+- `curl POST /api/ai/digest {tables:[tasks,risks,team],timeWindowHours:24}` → `ok:true`, 3 bullet'а в `changed` (агрегаты по статусам и дедлайнам), 5 в `needsAttention` (задачи/риски без владельца), 2 в `recommendations`. Дайджест отражает реальные данные seed'а (17 in-progress / 7 done / 1 todo, 2 просроченных, 5 критических рисков без плана митигации).
+- Панель в UI → клик «Собрать» → ~5 с → три блока с эмодзи → клик «Вставить» → блок встраивается в документ на позиции каретки, видим в preview и в сохранённом JSON `content`.
+
+**Артефакты:**
+- Код: `DigestService.java`, `DigestController.java`, `DigestRequest.java`, `DigestResponse.java`, `TableSnapshotUtil.java`, `DigestPanel.tsx`, изменения в `FactCheckService` (переход на `TableSnapshotUtil`), `api.ts` (`requestDigest`), `PageEditorView.tsx` (новый таб).
+- Docs: ADR-018 (`docs/architecture.md`), TC-060 (`docs/MANUAL-TEST-SUITE.md`), эта запись Phase 5/D2 log.
 
 ### D3 — C2 Cell-level presence (extended) ⬜
 

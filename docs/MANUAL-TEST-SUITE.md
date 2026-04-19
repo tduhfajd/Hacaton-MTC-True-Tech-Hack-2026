@@ -1334,6 +1334,49 @@ docker compose restart collab
 
 ---
 
+### TC-060: Daily Digest — AI-сводка по таблицам страницы с инсертом в документ
+
+- Priority: `P0`
+- Covers: `UC-AI-08` (AI поверх embedded table), `UC-AI-10` (вставка AI-результата в документ), Phase 5/D2 (ADR-018)
+- Scenario: пользователь открывает страницу с 1–3 встроенными таблицами, жмёт «⚡ Дайджест» в сайдбаре, получает структурированный обзор (Изменения / Требует внимания / Рекомендации) и одной кнопкой вставляет его в документ как TipTap-блок.
+
+#### Preconditions
+
+- Стек запущен (`docker compose up -d`), `MWS_GPT_API_KEY` выставлен, на странице есть `embeddedTable` с данными (например, seed-страница «Спринт 1 · Статус»).
+- `curl http://localhost:3000/api/ai/status` → `{"enabled":true}`.
+
+#### Steps
+
+1. Открыть seed-страницу «Спринт 1 · Статус» → в правом сайдбаре выбрать таб **⚡ (tooltip «Дневной дайджест»)**.
+2. Панель показывает заголовок «Дневной дайджест», кнопку «Собрать дайджест» и hint-параграф.
+3. Нажать кнопку → состояние «Собираем…», через 3–10 с появляется три блока: **📈 Изменения**, **⚠️ Требует внимания**, **💡 Рекомендации**, каждый со своими bullet'ами (≤6 пунктов на группу, ≤220 символов на bullet).
+4. Нажать **«Вставить в документ»** → в документе на текущей позиции каретки появляется блок: заголовок H2 `📊 Дайджест · YYYY-MM-DD`, три подзаголовка H3 с эмодзи и `bulletList` под каждым; текст совпадает с bullet'ами панели.
+5. Вставленный блок попадает в undo-стек (`Cmd/Ctrl+Z` его удаляет), и при открытом втором окне пользователь видит его через Y.js-sync без перезагрузки.
+6. Страница с пустым `embeddedTable`-набором: убрать все таблицы из документа, нажать «Собрать дайджест» → панель рисует inline-error `На странице нет встроенных таблиц — нечего суммировать…`, без 500-ок.
+7. Smoke через curl (happy):
+   `curl -s -X POST http://localhost:3000/api/ai/digest -H 'Content-Type: application/json' -d '{"tables":[{"tableId":"<seed-tasks-id>"}],"timeWindowHours":24}'` → `200`, `ok:true`, `summary.changed.length + needsAttention.length + recommendations.length > 0`.
+8. Error-path 1 (AI off): временно снять `MWS_GPT_API_KEY`, перезапустить backend → тот же curl → `200`, `ok:false`, `error:"AI отключён…"`.
+9. Error-path 2 (нет таблиц): `curl ... -d '{"tables":[],"timeWindowHours":24}'` → `200`, `ok:false`, `error:"…нет встроенных таблиц…"`.
+10. Error-path 3 (unknown tableId): `curl ... -d '{"tables":[{"tableId":"DOES_NOT_EXIST"}]}'` → `200`, `ok:false`, `error:"таблица не найдена: DOES_NOT_EXIST"`.
+11. `docker logs task-repo-backend-1 --tail 200 | grep -E "ERROR|Exception"` — пусто; `WARN digest: recovered N bullets from truncated JSON` допустим — это сработавший forgiving parser.
+
+#### Expected Result
+
+- Запрос всегда `200 OK`: успех → `ok:true` + `summary:{changed,needsAttention,recommendations}`; ошибка → `ok:false` + человекочитаемый `error`.
+- Backend лимитирует ≤5 таблиц × ≤30 записей и `max_tokens=2200` (см. ADR-018). LLM-ответ без markdown-fence, если с fence — парсер снимает. Если ответ обрезан по токенам — `salvageArrays` восстанавливает завершённые bullet'ы (логируется как WARN, для пользователя прозрачно).
+- Фронт `DigestPanel` превращает `summary` в TipTap-JSON (`heading level=2` + три пары `heading level=3` + `bulletList`) и вставляет одной `editor.chain().focus().insertContent(nodes).run()` командой.
+- Сохранённый `content` страницы после инсерта содержит обычные `heading`/`bulletList` узлы — никакой мета-информации про дайджест; повторный инсерт добавляет второй блок (сознательно: дайджест — это snapshot-во-времени).
+
+#### Edge-cases to record
+
+- **Пустой ответ AI** (`{"changed":[],"needsAttention":[],"recommendations":[]}`) → `ok:false`, `error:"AI не сформировал дайджест — возможно, в таблицах недостаточно данных"`, панель рисует ошибку, а не пустые блоки.
+- **Один гигантский bullet** (модель игнорирует few-shot и вываливает 14 названий задач в одной строке) → bullet клампится до 220 символов на сервере + `recovery path` даёт хоть какой-то вывод даже при обрезании. Если выглядит плохо — повторный клик даёт новый draft.
+- **Таблицы с русскими значениями + кириллицей в именах полей** → `TableSnapshotUtil.jsonToPlain` флэттит мультиселект/attachment в строку, LLM получает `"Статус":"В работе"` как есть. Сам промпт требует не ссылаться на `tableId`, использовать человеческое имя.
+- **Timeout / network flap** → ловится в panel, ставится state=`error` с `Error.message`; повторный клик — fresh attempt.
+- **Несколько окон открыто, в одном кликнули «Вставить»** → блок появится у всех через Y.js-sync, конфликта нет (обычный TipTap-insert, CRDT разруливает).
+
+---
+
 ## 4. Командный прогон перед сдачей
 
 Если времени мало, но нужен сильный confidence pass, обязательно выполнить:

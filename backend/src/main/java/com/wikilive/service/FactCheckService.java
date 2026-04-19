@@ -11,6 +11,7 @@ import com.wikilive.dto.FactCheckRequest.TableRef;
 import com.wikilive.dto.FactCheckResponse;
 import com.wikilive.dto.FactCheckResponse.Issue;
 import com.wikilive.dto.TableSummaryDto;
+import com.wikilive.service.TableSnapshotUtil.Snapshot;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -86,12 +87,12 @@ public class FactCheckService {
             — Не придумывай tableId: используй ровно те id, что пришли на вход.""";
 
     private final AiService ai;
-    private final TablesProxyService tables;
+    private final TableSnapshotUtil snapshotUtil;
     private final ObjectMapper om;
 
-    public FactCheckService(AiService ai, TablesProxyService tables, ObjectMapper om) {
+    public FactCheckService(AiService ai, TableSnapshotUtil snapshotUtil, ObjectMapper om) {
         this.ai = ai;
-        this.tables = tables;
+        this.snapshotUtil = snapshotUtil;
         this.om = om;
     }
 
@@ -110,7 +111,7 @@ public class FactCheckService {
             refs = refs.subList(0, MAX_TABLES);
         }
 
-        Map<String, TableSummaryDto> catalog = loadCatalog();
+        Map<String, TableSummaryDto> catalog = snapshotUtil.loadCatalog();
         List<Map<String, Object>> snapshots = new ArrayList<>();
         List<TableSummaryDto> resolved = new ArrayList<>();
         for (TableRef ref : refs) {
@@ -120,7 +121,8 @@ public class FactCheckService {
                 return fail("таблица не найдена: " + ref.tableId());
             }
             try {
-                snapshots.add(snapshotTable(meta, ref.fieldHints()));
+                Snapshot snap = snapshotUtil.snapshot(meta, ref.fieldHints(), MAX_RECORDS_PER_TABLE);
+                snapshots.add(snap.toLlmMap());
                 resolved.add(meta);
             } catch (Exception e) {
                 log.warn("fact-check: cannot snapshot table {}: {}", meta.id(), e.getMessage());
@@ -150,54 +152,6 @@ public class FactCheckService {
 
         List<Issue> issues = parseIssues(json, resolved);
         return new FactCheckResponse(true, issues, null);
-    }
-
-    private Map<String, TableSummaryDto> loadCatalog() {
-        Map<String, TableSummaryDto> out = new LinkedHashMap<>();
-        try {
-            for (TableSummaryDto t : tables.listTables()) {
-                out.put(t.id(), t);
-            }
-        } catch (Exception e) {
-            log.warn("fact-check: cannot list tables: {}", e.getMessage());
-        }
-        return out;
-    }
-
-    private Map<String, Object> snapshotTable(TableSummaryDto meta, List<String> fieldHints) {
-        JsonNode payload = tables.fetchRecords(meta.id(), meta.defaultViewId(), MAX_RECORDS_PER_TABLE);
-        JsonNode recs = payload == null ? null : payload.path("data").path("records");
-        List<Map<String, Object>> compact = new ArrayList<>();
-        if (recs != null && recs.isArray()) {
-            int i = 0;
-            for (JsonNode r : recs) {
-                if (i++ >= MAX_RECORDS_PER_TABLE) break;
-                JsonNode fields = r.path("fields");
-                Map<String, Object> row = new LinkedHashMap<>();
-                if (fields != null && fields.isObject()) {
-                    fields.fields().forEachRemaining(e -> {
-                        if (fieldHints != null && !fieldHints.isEmpty()
-                                && !fieldHints.contains(e.getKey())) return;
-                        row.put(e.getKey(), jsonToPlain(e.getValue()));
-                    });
-                }
-                compact.add(row);
-            }
-        }
-        Map<String, Object> out = new LinkedHashMap<>();
-        out.put("tableId", meta.id());
-        out.put("tableName", meta.name());
-        out.put("recordCount", compact.size());
-        out.put("records", compact);
-        return out;
-    }
-
-    private static Object jsonToPlain(JsonNode v) {
-        if (v == null || v.isNull()) return null;
-        if (v.isTextual()) return v.asText();
-        if (v.isNumber()) return v.numberValue();
-        if (v.isBoolean()) return v.asBoolean();
-        return v.toString();
     }
 
     private String buildUserPayload(String pageText, List<Map<String, Object>> snapshots)

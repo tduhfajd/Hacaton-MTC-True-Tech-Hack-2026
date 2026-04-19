@@ -32,7 +32,7 @@ class FactCheckServiceTest {
 
     @BeforeEach
     void init() {
-        svc = new FactCheckService(ai, tables, om);
+        svc = new FactCheckService(ai, new TableSnapshotUtil(tables), om);
     }
 
     private String tasksRecordsJson() {
