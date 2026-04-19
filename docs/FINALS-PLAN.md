@@ -2,7 +2,7 @@
 title: WikiLive — план финала хакатона
 status: active
 owner: AI-dev (Cursor agent)
-last_updated: 2026-04-19
+last_updated: 2026-04-19 (A4 done)
 ---
 
 # FINALS-PLAN — план работ для финала хакатона
@@ -118,25 +118,29 @@ last_updated: 2026-04-19
   - Revoked токен → «Ссылка больше недоступна» (410 Gone).
   - Несуществующий токен → «Ссылка не найдена» (404).
 
-### A4 — Collab resilience ⬜
+### A4 — Collab resilience ✅
 
-**Проблема:** engineering review указал на риски: что если Hocuspocus падает посреди сессии? Что если DB недоступна? Нужно задокументировать поведение и добавить UX на эти случаи.
+**Проблема:** engineering review указал на риски: что если Hocuspocus падает посреди сессии? Как это увидит пользователь? Что с локальными правками? Нужна честная UX-диагностика + структурированные логи на стороне сервера.
 
-**Scope:**
-- В `PageEditor`: индикатор статуса collab-сокета (зелёная точка / жёлтая «переподключение» / красная «оффлайн, локальное редактирование»).
-- Reconnect с экспоненциальным backoff в Hocuspocus-клиенте (он умеет, проверить настройки).
-- При потере соединения — показываю `toast` «Соединение потеряно, редактируем локально» (с нашим IndexedDB sync queue).
-- В `collab/server.mjs`: логирование `onConnect/onDisconnect/onStoreDocument` для диагностики.
-- Smoke-тест вручную: kill collab-контейнер во время редактирования, подтвердить, что:
-  - UI показывает статус «оффлайн».
-  - Продолжаю печатать — локально всё сохраняется.
-  - Поднимаю collab обратно — курсоры возвращаются, ничего не потеряно.
-- Результат теста фиксирую в `docs/MANUAL-TEST-SUITE.md`.
+**Что сделано:**
+
+- **Pure reducer `frontend/src/lib/collabStatus.ts`** — машина состояний `connecting → connected → reconnecting → offline` с полями `attempts`, `everConnected`, `lastConnectedAt`. Reducer чистый, тестируется без React. Константа `OFFLINE_ATTEMPT_THRESHOLD = 2` (эмпирически подобрано: первый `disconnected` от Hocuspocus + один retry через Nginx 502 → переходим в «оффлайн»). Помощники `collabStatusLabel` (локализованная подпись) и `collabStatusColor` (CSS-цвет точки).
+- **`useWikiCollab`** переписан на `useReducer(reduceCollabStatus)`. События `status` от `HocuspocusProvider` (`connecting/connected/disconnected`) маппятся в события редьюсера, смена provider диспатчит `reset`. Возвращает `{ status, attempts, lastConnectedAt, collabState, peers }` — состояние можно показывать как целиком, так и отдельными полями. Exponential backoff оставлен дефолтный у Hocuspocus (1s → 30s, factor 2, unlimited retries) — явные overrides убраны, т.к. `maxDelay`/`minDelay` не входят в `HocuspocusProviderConfiguration`.
+- **`PageEditor.tsx`** получил богатый UI-индикатор:
+  - Цветная точка + текст статуса в статус-баре (`● Collab онлайн` / `⟳ Переподключение…` / `● Оффлайн — правки сохраняются локально (попытки N)`), с `title` и живым счётчиком попыток.
+  - Жёлтый баннер при `online && status === "offline"`: «🔌 Collab-сервер недоступен — продолжайте редактировать, правки сохраняются локально. Подключение восстановится автоматически (попыток: N).»
+  - Синий info-баннер на 4 с при восстановлении: «✅ Соединение с collab-сервером восстановлено — курсоры и awareness снова онлайн.»
+  - Все баннеры используют существующие CSS-классы `.wl-banner-warning` / `.wl-banner-info`.
+- **`collab/server.mjs`** — структурированные JSON-логи. Функция `log(evt, fields)` печатает `{t, evt, ...fields}` в stdout. События: `listening`, `connect` (с `doc`, `active`, `ua`), `disconnect` (`doc`, `active`), `load_document` (`doc`, `bytes`), `store_document` (`doc`, `bytes`, `ok`), `load_error`/`save_error` с HTTP статусом, `shutdown` с сигналом. Флаг `COLLAB_VERBOSE=false` отключает самые частые события, счётчик `activeConnections` помогает видеть нагрузку.
+- **Ручной crash-тест TC-054** задокументирован в `docs/MANUAL-TEST-SUITE.md` (разделы preconditions / steps / expected / edge cases).
 
 **Тесты:**
-- Unit на статус-хук (состояние connection).
 
-**Критерий готовности:** scenario выше воспроизводится локально в Docker Compose без потери данных.
+- `frontend/src/lib/collabStatus.test.ts` — 13 vitest-кейсов: initial state, first connected, single disconnect, `OFFLINE_ATTEMPT_THRESHOLD` переход, persistent offline, recovery, label/color мапперы, reset-логика. Все зелёные.
+- Полный frontend suite (`npm test`) остался зелёным, `tsc --noEmit` по затронутым файлам чист.
+- E2E crash-тест (Playwright + `docker compose stop collab` / `start collab`): подтверждён переход `connected → reconnecting → offline`, локальное редактирование во время offline, автоматический re-connect и появление recovery-баннера. Логи collab показывают весь жизненный цикл в JSON.
+
+**Критерий готовности:** scenario из TC-054 воспроизводится локально, правки не теряются, UI честно отражает состояние.
 
 ### A5 — Demo script dry-run ⏸️ (отложено до Phase 6)
 
@@ -325,7 +329,7 @@ last_updated: 2026-04-19
 
 ## Прогресс
 
-Последнее обновление: A3 завершён, осталось A4 + A5 в Phase 1.
+Последнее обновление: A4 завершён. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6).
 
 ### Phase 1 log
 
@@ -333,4 +337,5 @@ last_updated: 2026-04-19
 - `feature/A1-page-hierarchy` → merged в `main`: иерархия страниц (DnD, breadcrumbs, быстрое создание подстраницы).
 - `feature/A2-identity` → merged в `main`: identity layer (ник, цвет, эмодзи-аватар, onboarding, передача `author` в сохранения и коммиты).
 - `feature/A3-share-links` → merged в `main`: публичные read-only ссылки (`/share/{token}`), ShareModal, backend share-сервис с тестами.
-- Далее: `feature/A4-collab-resilience`.
+- `feature/A4-collab-resilience` → merged в `main`: `collabStatus` reducer + unit-тесты, богатый индикатор и баннеры в `PageEditor`, структурированные JSON-логи в `collab/server.mjs`, TC-054 в `MANUAL-TEST-SUITE.md`.
+- Далее: Phase 2 (B1 — Live data bindings).
