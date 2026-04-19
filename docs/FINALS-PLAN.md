@@ -186,7 +186,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 ---
 
-## Phase 2 — Breakthrough #1: Live data bindings (B1) ⬜
+## Phase 2 — Breakthrough #1: Live data bindings (B1) ✅
 
 **Идея (см. review.md, §3):** пользователь пишет в тексте `{{table:tasks.count where status="todo"}}` или `{{table:tasks.sum(hours) where assignee="Alice"}}` — этот inline-блок автоматически подгружает актуальное значение из MWS Table и обновляется. Это делает wiki живой, а не статичной.
 
@@ -216,6 +216,14 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 **Критерий готовности:** работает в Docker Compose с моковыми таблицами, плюс с реальными MWS Tables при наличии токена. Slash-wizard генерирует корректный синтаксис.
 
 **Checkpoint 2 (конец Phase 2):** демо-сценарий с биндингом → пользователь подтверждает, что это тот самый «вау-момент».
+
+**Результат реализации:**
+- Грамматика `{{table:id.agg(field) where filter}}` + парсер/стрингификатор в `frontend/src/lib/bindingQuery.ts` (18 unit-тестов).
+- Backend `POST /api/bindings/evaluate` (batch): `BindingsController` + `BindingEvaluationService` с TTL-кешем 10 с поверх `TablesProxyService`, поддерживает `count|sum|avg|min|max|value`, фильтры `= != < > <= >= contains` и AND/OR (13 service-тестов + 2 controller-теста, всего 46 backend-тестов зелёные).
+- Frontend: client-side coalescing batcher (`bindingRegistry.ts`, 50 мс окно → один HTTP-запрос на все биндинги на странице), TipTap inline-атом `LiveBinding` + React NodeView `LiveBindingView` (loading/ok/error pill + popover с формулой, метаданными, кнопками «Обновить»/«Удалить»), auto-refresh on mount + polling 30 с + refetch on `visibilitychange`.
+- Slash-wizard: пункт «Live-биндинг» в `/binding`, двухшаговый `BindingPickerModal` (таблица → агрегация/поле/опц. фильтр/label) поверх существующего `listTables`/`getTableFields`.
+- Документация: ADR-012, TC-056 (Manual Test Suite), обновлён FINALS-PLAN.
+- E2E проверка в Playwright: `{{table:dstiun2FMYk56FlEgS.count() where Статус="Готово"}}` → зелёный pill «5 задач готово», popover корректный, после reload значение восстанавливается.
 
 ---
 
@@ -365,7 +373,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 ## Прогресс
 
-Последнее обновление: A4 + A4.1 завершены. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6).
+Последнее обновление: Phase 2 / B1 (Live data bindings) завершён. В Phase 1 остался только A5 (демо-прогон, отложен до Phase 6). Далее — Phase 3 (B2, Natural-language /ask).
 
 ### Phase 1 log
 
@@ -375,4 +383,8 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 - `feature/A3-share-links` → merged в `main`: публичные read-only ссылки (`/share/{token}`), ShareModal, backend share-сервис с тестами.
 - `feature/A4-collab-resilience` → merged в `main`: `collabStatus` reducer + unit-тесты, богатый индикатор и баннеры в `PageEditor`, структурированные JSON-логи в `collab/server.mjs`, TC-054 в `MANUAL-TEST-SUITE.md`.
 - `feature/A4-collab-crdt-persist` → merged в `main`: `@Lob` → plain `byte[]` в `CollabState` (фикс `SQLState 42804` на `onStoreDocument`), `CollabControllerTest` (round-trip), `store.ok/failed/consecutiveFailures` в `/collab/health`, `useCollabHealth` + жёлтый warning-баннер при degraded CRDT persistence, ADR-011 в `architecture.md`, TC-055 в `MANUAL-TEST-SUITE.md`.
-- Далее: Phase 2 (B1 — Live data bindings).
+
+### Phase 2 log
+
+- `feature/B1-live-bindings` → merged в `main`: inline live-биндинги `{{table:id.agg(field) where filter}}` в TipTap. Backend: `BindingEvaluationService` + `BindingsController` (batch evaluate, TTL-cache 10 с, 15 тестов). Frontend: `bindingQuery` парсер/стрингификатор (18 тестов), `bindingRegistry` (50 мс coalesce), `LiveBinding` TipTap extension + `LiveBindingView` React NodeView (loading/ok/error pill + popover, polling 30 с, refetch on `visibilitychange`), `BindingPickerModal` (двухшаговый wizard) и пункт «Live-биндинг» в slash-меню. Docs: ADR-012, TC-056. E2E: binding на «Задачи сprinта» даёт live-счётчик и восстанавливается после reload.
+- Далее: Phase 3 (B2 — Natural-language /ask).
