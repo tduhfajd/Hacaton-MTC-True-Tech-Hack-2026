@@ -260,9 +260,9 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 ---
 
-## Phase 4 — Expand (B3 + C1 + C2) ⬜
+## Phase 4 — Expand (B3 + C1 + C2) ⏳
 
-### B3 — Action item extraction ⬜
+### B3 — Action item extraction ✅
 
 **Идея:** команда `/extract-tasks` анализирует выделенный фрагмент (или всю страницу) через MWS GPT, извлекает задачи и создаёт строки в выбранной MWS Table (Tasks). В тексте задача подсвечивается + линкуется на recordId.
 
@@ -277,6 +277,14 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 **Тесты:**
 - Backend: `ExtractTasksServiceTest` с моком LLM.
 - Manual smoke: протокол встречи → 3-4 извлечённые задачи.
+
+**Результат реализации:**
+- Backend: `ExtractTasksService` + `ExtractTasksController` (`POST /api/ai/extract-tasks`) — LLM-промпт извлекает `{title, assignee?, dueDate?, sourceText}`, сервис резолвит маппинг логических полей в колонки таблицы (сначала явные hints из запроса, потом синонимы `Задача/Title/Name`, `Исполнитель/Owner`, `Дедлайн/Due date`), клампит до 50 задач, снимает markdown-fences через `parseJsonStrict`. 14 новых unit-тестов (`ExtractTasksServiceTest`) — всего 76 backend-тестов зелёные.
+- Batch-endpoint: `POST /api/tables/{tableId}/rows/batch` в `TablesController` + `TablesProxyService.createRecords()` с mock-режимом (фейковые `rec…`-id, если `MWS_TABLES_TOKEN` пуст). Принимает `clientRef` в каждой строке для корреляции результатов на фронте.
+- Error-path: AI off, пустой ввод, LLM не-JSON, таблица без title-поля, неизвестная таблица → `200 OK` + `ok:false` + человекочитаемый `error` (никаких 500-ок).
+- Frontend: slash-пункт «Извлечь задачи», двухфазный `ExtractTasksModal.tsx` (input → extracting → review → committing → done), inline-чекбоксы/редактирование полей перед batch-commit (destructive-safe). TipTap-mark `extractedTask` подсвечивает `sourceText` в документе после коммита и несёт `tableId/recordId/tableName/title` для tooltip «→ Tasks · title (recordId)».
+- Документация: ADR-014 (`architecture.md`), TC-058 (`MANUAL-TEST-SUITE.md`), эта запись FINALS-PLAN.
+- E2E через Playwright: страница с протоколом встречи (3 action items) → `/extract-tasks` → таблица «Задачи спринта» → AI извлёк ровно 3 задачи с корректным mapping, batch-commit вернул 3 `rec…`-id в mock-режиме, все 3 фрагмента в редакторе получили подсветку `wl-extracted-task` с tooltip и recordId. Smoke через `curl` подтверждает happy-path + два error-path'а (пустой текст, несуществующая таблица). Логи backend чистые, без ERROR/WARN.
 
 ### C1 — Fact-check линтер ⬜
 
@@ -398,4 +406,8 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 ### Phase 3 log
 
 - `feature/B2-ask-table` → merged в `main`: natural-language `/ask` — LLM переводит вопрос в структурированный `{filter, sort, limit}`-запрос к MWS Tables. Backend: `AskTableService` (two-step pipeline pick_table → translate), `AskController` (`POST /api/ai/ask-table`), новый `AiService.chatJson()` (JSON-only, low temperature), shared `TableFilterUtil` с ADR-012, 16 новых unit-тестов (всего 62 backend-теста зелёные). Error-path: неизвестное поле/оператор/невалидный JSON/выключённый AI → `200 OK` + `ok:false` + человекочитаемый `error`, никаких 500-ок. Frontend: TipTap `AskTable` block-node + `AskTableView` (loading/ok/error + inline-таблица + refresh/edit/delete), `AskPromptModal` (textarea + select + примеры), slash-пункт «Ask: вопрос к таблице», интеграция в `PageEditor`. Docs: ADR-013, TC-057. E2E: `/ask` → «Задачи с приоритетом > 2» → backend выбрал «Задачи проекта WikiLive», сгенерировал `Приоритет > "2"`, отрендерил 10 строк; reload сохраняет блок, «Обновить» пересчитывает, smoke через `curl` подтверждает оба path'а (happy + unknown field).
-- Далее: Phase 4 (B3 — Action item extraction + C1 — Fact-check линтер + C2 — Cell-level presence).
+
+### Phase 4 log
+
+- `feature/B3-extract-tasks` → merged в `main`: `/extract-tasks` — LLM находит action items в тексте и **после review пользователем** пачкой создаёт строки в MWS Tables. Backend: `ExtractTasksService` + `ExtractTasksController` (`POST /api/ai/extract-tasks`), batch-endpoint `POST /api/tables/{id}/rows/batch` + `TablesProxyService.createRecords()` с mock-fallback для демо без `MWS_TABLES_TOKEN`. Field-resolver: явные hints → синонимы (`Задача/Title/Name`, `Исполнитель/Owner`, `Дедлайн/Due date`) → fallback на первое поле. 14 новых unit-тестов (`ExtractTasksServiceTest`), всего **76 backend-тестов** зелёные. Error-path: AI off, пустой ввод, не-JSON от LLM, отсутствие title-поля → `200 OK` + `ok:false` + `error`. Frontend: двухфазный `ExtractTasksModal` (input → extracting → review → committing → done) с destructive-safe подтверждением, TipTap-mark `extractedTask` после коммита подсвечивает `sourceText` в документе и несёт `tableId/recordId/tableName/title` → tooltip «→ Tasks · title (recordId)». Docs: ADR-014, TC-058. E2E: протокол встречи из 3 action items → `/extract-tasks` → «Задачи спринта» → 3 задачи извлечены с корректным field-mapping, 3 `rec…`-id в mock, 3 подсветки в документе сохраняются после reload; smoke через `curl` подтверждает happy + 2 error-path'а (empty text, unknown table). Логи backend чистые.
+- Далее: C1 — Fact-check линтер + C2 — Cell-level presence.
