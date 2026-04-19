@@ -217,6 +217,86 @@ export async function askTable(
   return r.json();
 }
 
+/* ---- Extract action items (/extract-tasks) ---- */
+
+export type ExtractedTask = {
+  title: string;
+  assignee: string | null;
+  dueDate: string | null;
+  sourceText: string | null;
+};
+
+export type ExtractFieldMapping = {
+  titleField: string | null;
+  assigneeField: string | null;
+  dueDateField: string | null;
+};
+
+export type ExtractTasksResponseDto = {
+  ok: boolean;
+  tableId: string | null;
+  tableName: string | null;
+  fieldMapping: ExtractFieldMapping | null;
+  suggestions: ExtractedTask[];
+  error: string | null;
+};
+
+export async function extractTasks(
+  text: string,
+  tableId: string,
+  hints?: { titleField?: string | null; assigneeField?: string | null; dueDateField?: string | null }
+): Promise<ExtractTasksResponseDto> {
+  const r = await fetch(`${base}/api/ai/extract-tasks`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      text,
+      tableId,
+      titleField: hints?.titleField ?? null,
+      assigneeField: hints?.assigneeField ?? null,
+      dueDateField: hints?.dueDateField ?? null,
+    }),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
+export type BatchCreateRow = {
+  fields: Record<string, unknown>;
+  clientRef?: string | null;
+};
+
+export type BatchCreatedRow = {
+  clientRef: string | null;
+  recordId: string | null;
+  fields: Record<string, unknown>;
+  error: string | null;
+};
+
+export type BatchCreateRecordsResponseDto = {
+  ok: boolean;
+  tableId: string | null;
+  createdCount: number;
+  created: BatchCreatedRow[];
+  error: string | null;
+};
+
+export async function createTableRowsBatch(
+  tableId: string,
+  rows: BatchCreateRow[]
+): Promise<BatchCreateRecordsResponseDto> {
+  const r = await fetch(
+    `${base}/api/tables/${encodeURIComponent(tableId)}/rows/batch`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ records: rows }),
+    }
+  );
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
 export async function getBacklinks(pageId: string): Promise<PageSummary[]> {
   const r = await fetch(`${base}/api/pages/${encodeURIComponent(pageId)}/backlinks`);
   if (!r.ok) throw new Error(await r.text());

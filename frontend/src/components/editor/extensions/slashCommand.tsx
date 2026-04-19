@@ -13,6 +13,7 @@ export type SlashCommandOptions = {
   onInsertImage: () => void;
   onInsertBinding: () => void;
   onInsertAsk: () => void;
+  onExtractTasks: () => void;
   onAiAction: (action: AiSlashAction) => void;
 };
 
@@ -38,6 +39,7 @@ function buildSlashItems(
   onInsertImage: () => void,
   onInsertBinding: () => void,
   onInsertAsk: () => void,
+  onExtractTasks: () => void,
   onAiAction: (action: AiSlashAction) => void
 ): SlashMenuItem[] {
   const q = query.toLowerCase();
@@ -145,6 +147,12 @@ function buildSlashItems(
       run: () => onInsertAsk(),
     },
     {
+      title: "Извлечь задачи",
+      description: "/extract-tasks — AI найдёт action items и создаст строки в MWS Tables",
+      aliases: ["extract", "tasks", "actionitems", "задачи", "action", "todo", "todos"],
+      run: () => onExtractTasks(),
+    },
+    {
       title: "Изображение",
       description: "Вставить изображение в статью",
       aliases: ["image", "img", "photo", "картинка", "фото"],
@@ -217,6 +225,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
       onInsertImage: () => {},
       onInsertBinding: () => {},
       onInsertAsk: () => {},
+      onExtractTasks: () => {},
       onAiAction: () => {},
     };
   },
@@ -227,6 +236,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
     const onInsertImage = this.options.onInsertImage;
     const onInsertBinding = this.options.onInsertBinding;
     const onInsertAsk = this.options.onInsertAsk;
+    const onExtractTasks = this.options.onExtractTasks;
     const onAiAction = this.options.onAiAction;
 
     return [
@@ -247,6 +257,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
             onInsertImage,
             onInsertBinding,
             onInsertAsk,
+            onExtractTasks,
             onAiAction
           ),
         render: () => {
