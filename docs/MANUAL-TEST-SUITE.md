@@ -1238,6 +1238,53 @@ docker compose restart collab
 
 ---
 
+### TC-058: `/extract-tasks` — AI находит action items и создаёт строки в MWS Tables
+
+- Priority: `P0`
+- Covers: `UC-TB-01`, `UC-AI-03`, Phase 4/B3 (ADR-014)
+- Scenario: пользователь набирает `/extract-tasks` на протоколе встречи, AI извлекает задачи, пользователь проверяет и редактирует список, одной пачкой создаются строки в MWS Tables, в тексте источники подсвечиваются и линкуются на recordId.
+
+#### Preconditions
+
+- Стек запущен (`docker compose up -d`), `MWS_GPT_API_KEY` выставлен (иначе TC покроет только AI-off ветку).
+- `curl http://localhost:3000/api/tables` возвращает каталог таблиц, включая «Задачи спринта» (или «Tasks») с колонкой под title.
+- Открыта новая страница, в редакторе есть текст с 2-4 явными action items (например, «Alice: подготовит отчёт по Q3 до пятницы. Bob обещал согласовать бюджет. Нужно обновить landing до конца месяца»).
+
+#### Steps
+
+1. Курсор на пустой строке → набрать `/extract` → в slash-menu появляется пункт **«Извлечь задачи» / `/extract-tasks`**.
+2. Выбрать его → открывается `ExtractTasksModal` фаза **input**: textarea с скопированным текстом страницы (или выделением, если был selection), dropdown «Целевая таблица» (первая подходящая таблица pre-selected).
+3. Кликнуть **«Извлечь задачи»** → фаза **extracting** (спиннер + текст «AI читает текст…»).
+4. Через 2-5 с фаза **review**: показан mapping логических полей в колонки целевой таблицы («title → Задача, assignee → Исполнитель, due → Дедлайн»), список из 2-4 строк с чекбоксами, title (обязательный), assignee, dueDate, цитата «sourceText».
+5. Снять чекбокс с одной строки, у другой отредактировать title → кнопка снизу показывает «Создать N задачи», где N = число включённых строк.
+6. Нажать **«Создать N задачи»** → фаза **committing** (спиннер).
+7. Через ~1 с фаза **done**: зелёный чек «Создано N задачи в таблице X», список `recordId` (rec…), кнопка **«Готово»**.
+8. В редакторе на соответствующих фрагментах появилась подсветка (`<span class="wl-extracted-task">`): hover → tooltip `→ Tasks · <title> (<recordId>)`.
+9. F5 / reload → подсветки сохранились (mark хранится в ProseMirror JSON вместе с атрибутами `tableId`/`recordId`/`tableName`/`title`).
+10. Smoke через curl: `curl -X POST http://localhost:3000/api/ai/extract-tasks -H 'Content-Type: application/json' -d '{"text":"Alice должна подготовить отчёт до пятницы","tableId":"<id>"}'` → `200`, `ok:true`, `tasks[0].title` не пустой, `fieldMapping.title` = имя title-колонки таблицы.
+11. Error-path 1: тот же curl, но `"text": ""` → `200`, `ok:false`, `error` содержит `"пустой текст"`.
+12. Error-path 2: `curl -X POST …/ai/extract-tasks -d '{"text":"...","tableId":"DOES_NOT_EXIST"}'` → `200`, `ok:false`, `error:"таблица не найдена"`.
+13. Batch-endpoint: `curl -X POST …/api/tables/<id>/rows/batch -H 'Content-Type: application/json' -d '{"rows":[{"clientRef":"r1","fields":{"Задача":"тест"}}]}'` → `200`, `ok:true`, `created[0].recordId` начинается с `rec`, `clientRef="r1"` вернулся как есть (корреляция).
+
+#### Expected Result
+
+- LLM возвращает строго JSON-массив объектов `{title, assignee?, dueDate?, sourceText}`; сервис применяет поле-маппинг (сначала hints, потом синонимы `Задача/Title/Name/Задание` и т.п.), валидирует обязательное title.
+- Ни одна строка **не создаётся** в MWS Tables до явного нажатия «Создать N задач» (destructive-safe).
+- `POST /api/tables/{id}/rows/batch` принимает массив `rows` с `clientRef` для корреляции результатов и возвращает массив `created` с `recordId` от upstream (или mock).
+- На successful commit каждый **создан** task получает TipTap-mark `extractedTask` поверх своего `sourceText` в документе; mark хранит `tableId/recordId/tableName/title`, `inclusive:false` (не залипает при печати дальше).
+- Невалидные LLM-ответы, отсутствие title-поля, AI off, пустой ввод — все возвращают `200 OK` + `ok:false` + `error`, UI показывает inline-сообщение и не ломает модалку.
+
+#### Edge-cases to record
+
+- **Несколько вхождений одинакового `sourceText`** в документе → mark применяется ко всем найденным вхождениям, чтобы пользователь видел все места-источники (expected, это не баг).
+- **LLM возвращает задачу, чей `sourceText` не встречается в документе** (перефразировал) → создаётся запись в таблице, но mark **не ставится** — это осознанный компромисс: не искажать документ, если не нашли верного анкера.
+- **AI disabled** (`MWS_GPT_API_KEY` пуст) → сразу `ok:false, error:"AI отключён…"`, UI в фазе `review` никогда не показывает — остаётся в `input` c сообщением об ошибке.
+- **Таблица без title-подобной колонки** → `ok:false, error:"в таблице нет поля для заголовка задачи"` — спасает от создания пустых строк.
+- **LLM клеймил markdown-fence** (` ```json[...]``` `) вокруг массива → парсер снимает fence, запись проходит штатно.
+- **Mock-режим** (нет реального `MWS_TABLES_TOKEN`) → `/rows/batch` всё равно возвращает фейковые `recordId` вида `rec` + 10 base36-символов, так что демо можно прогонять на локалке без токена.
+
+---
+
 ## 4. Командный прогон перед сдачей
 
 Если времени мало, но нужен сильный confidence pass, обязательно выполнить:

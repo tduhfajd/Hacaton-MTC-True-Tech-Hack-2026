@@ -34,6 +34,8 @@ import { LiveBinding } from "./extensions/liveBinding";
 import { BindingPickerModal } from "./BindingPickerModal";
 import { AskTable } from "./extensions/askTable";
 import { AskPromptModal } from "./AskPromptModal";
+import { ExtractedTask } from "./extensions/extractedTask";
+import { ExtractTasksModal, type CommitResult } from "./ExtractTasksModal";
 import { ImageBlock } from "./extensions/imageBlock";
 import { CalloutBlock } from "./extensions/calloutBlock";
 import { SlashCommand } from "./extensions/slashCommand";
@@ -90,6 +92,11 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [bindingPickerOpen, setBindingPickerOpen] = useState(false);
   const [askPromptOpen, setAskPromptOpen] = useState(false);
+  const [extractTasksState, setExtractTasksState] = useState<{
+    open: boolean;
+    text: string;
+    sourceLabel: string;
+  }>({ open: false, text: "", sourceLabel: "текст страницы" });
   const [pageLinkPickerOpen, setPageLinkPickerOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -418,6 +425,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         EmbeddedTable,
         LiveBinding,
         AskTable,
+        ExtractedTask,
         ImageBlock,
         CalloutBlock,
         SlashCommand.configure({
@@ -426,6 +434,18 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           onInsertImage: () => imageInputRef.current?.click(),
           onInsertBinding: () => setBindingPickerOpen(true),
           onInsertAsk: () => setAskPromptOpen(true),
+          onExtractTasks: () => {
+            const ed = editorRef.current;
+            if (!ed) return;
+            const { from, to, empty } = ed.state.selection;
+            const selected = empty ? "" : ed.state.doc.textBetween(from, to, "\n");
+            const source = selected.trim().length > 0 ? selected : ed.getText();
+            setExtractTasksState({
+              open: true,
+              text: source,
+              sourceLabel: selected.trim().length > 0 ? "выделенный фрагмент" : "всю страницу",
+            });
+          },
           onAiAction: (action: AiAction) => {
             const ed = editorRef.current;
             if (!ed) return;
@@ -683,6 +703,58 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
     scheduleSave(JSON.stringify(ed.getJSON()));
   }
 
+  /**
+   * After the /extract-tasks wizard commits the rows, paint {@code extractedTask} marks
+   * over the original source text spans so the document shows which sentences turned into
+   * MWS Tables rows. We only highlight when the LLM's {@code sourceText} still appears
+   * verbatim in the doc — if the user edited the paragraph between extract and commit,
+   * we silently skip that row (no crash, no bogus mark).
+   */
+  function onExtractCommitted(result: CommitResult) {
+    const ed = editorRef.current;
+    if (!ed) return;
+    const { state } = ed;
+    const tr = state.tr;
+    const markType = state.schema.marks.extractedTask;
+    if (!markType) return;
+
+    let applied = 0;
+    for (const task of result.created) {
+      if (!task.sourceText) continue;
+      const needle = task.sourceText.trim();
+      if (needle.length < 4) continue;
+      let foundFrom = -1;
+      let foundTo = -1;
+      state.doc.descendants((node, pos) => {
+        if (foundFrom !== -1) return false;
+        if (!node.isText || !node.text) return;
+        const idx = node.text.indexOf(needle);
+        if (idx >= 0) {
+          foundFrom = pos + idx;
+          foundTo = foundFrom + needle.length;
+          return false;
+        }
+      });
+      if (foundFrom >= 0 && foundTo > foundFrom) {
+        tr.addMark(
+          foundFrom,
+          foundTo,
+          markType.create({
+            tableId: result.tableId,
+            recordId: task.recordId,
+            tableName: result.tableName,
+            title: task.title,
+          })
+        );
+        applied++;
+      }
+    }
+    if (applied > 0) {
+      ed.view.dispatch(tr);
+      scheduleSave(JSON.stringify(ed.getJSON()));
+    }
+  }
+
   function onAskPicked(a: { question: string; tableId: string | null }) {
     const ed = editorRef.current;
     if (!ed) return;
@@ -837,6 +909,13 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         open={askPromptOpen}
         onClose={() => setAskPromptOpen(false)}
         onPick={onAskPicked}
+      />
+      <ExtractTasksModal
+        open={extractTasksState.open}
+        initialText={extractTasksState.text}
+        sourceLabel={extractTasksState.sourceLabel}
+        onClose={() => setExtractTasksState((s) => ({ ...s, open: false }))}
+        onCommitted={onExtractCommitted}
       />
       <PagePickerModal
         open={pageLinkPickerOpen}

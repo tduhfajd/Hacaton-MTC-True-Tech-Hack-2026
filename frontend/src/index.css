@@ -976,3 +976,153 @@ a:hover {
 .wl-ask-table-wrap tr:last-child td {
   border-bottom: none;
 }
+
+/* ===== /extract-tasks modal ===== */
+.wl-extract-modal {
+  padding: 20px;
+  min-width: 520px;
+  max-width: 640px;
+  width: 640px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.wl-extract-modal__header {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.wl-extract-modal__title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: 18px;
+  font-weight: 500;
+}
+.wl-extract-modal__subtitle {
+  margin: 0;
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+}
+.wl-extract-modal__body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-height: 120px;
+  max-height: 60vh;
+  overflow: auto;
+}
+.wl-extract-modal__body--center {
+  align-items: center;
+  justify-content: center;
+  min-height: 180px;
+  color: var(--color-text-tertiary);
+  font-size: 13px;
+}
+.wl-extract-modal__field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+.wl-extract-modal__field .wl-input {
+  font-size: 13px;
+}
+.wl-extract-modal__mapping {
+  font-size: 12px;
+  color: var(--color-text-primary);
+  padding: 8px 10px;
+  background: var(--color-bg-subtle, #f9fafb);
+  border-radius: var(--radius-md);
+}
+.wl-extract-modal__error {
+  color: var(--color-error, #b91c1c);
+  font-size: 12px;
+  padding: 6px 10px;
+  background: rgba(185, 28, 28, 0.08);
+  border-radius: var(--radius-md);
+}
+.wl-extract-modal__empty {
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+  padding: 18px 0;
+  text-align: center;
+}
+.wl-extract-modal__list {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wl-extract-modal__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+}
+.wl-extract-modal__toggle {
+  padding-top: 6px;
+}
+.wl-extract-modal__inputs {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.wl-extract-modal__sub {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.wl-extract-modal__source {
+  font-size: 11px;
+  color: var(--color-text-tertiary);
+  font-style: italic;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wl-extract-modal__done {
+  font-size: 14px;
+  color: var(--color-text-primary);
+}
+.wl-extract-modal__created {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+}
+.wl-extract-modal__footer {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+.wl-extract-modal__spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--color-border);
+  border-top-color: var(--color-primary, #2563eb);
+  border-radius: 50%;
+  animation: wl-spin 0.9s linear infinite;
+}
+@keyframes wl-spin {
+  to { transform: rotate(360deg); }
+}
+
+/* Inline highlight for text fragments linked to MWS Tables rows via /extract-tasks. */
+.wl-extracted-task {
+  background: rgba(34, 197, 94, 0.18);
+  border-bottom: 1px dashed rgba(34, 197, 94, 0.6);
+  cursor: help;
+}
+
