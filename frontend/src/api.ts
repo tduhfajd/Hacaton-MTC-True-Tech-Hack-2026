@@ -134,6 +134,46 @@ export async function updateTableRow(
   return r.json();
 }
 
+/* ---- Live bindings ---- */
+
+export type BindingFilterClauseDto = {
+  field: string;
+  op: string;
+  value: string | number;
+};
+
+export type BindingFilterDto = {
+  clauses: BindingFilterClauseDto[];
+  logic: string;
+};
+
+export type BindingQueryDto = {
+  tableId: string;
+  aggregation: string;
+  field: string | null;
+  filter: BindingFilterDto | null;
+};
+
+export type BindingResultDto = {
+  ok: boolean;
+  value: unknown;
+  displayValue: string;
+  error: string | null;
+  matchedRecords: number;
+  fetchedAt: string;
+};
+
+export async function evaluateBindings(bindings: BindingQueryDto[]): Promise<BindingResultDto[]> {
+  const r = await fetch(`${base}/api/bindings/evaluate`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ bindings }),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  const json = await r.json();
+  return json?.results ?? [];
+}
+
 export async function getBacklinks(pageId: string): Promise<PageSummary[]> {
   const r = await fetch(`${base}/api/pages/${encodeURIComponent(pageId)}/backlinks`);
   if (!r.ok) throw new Error(await r.text());

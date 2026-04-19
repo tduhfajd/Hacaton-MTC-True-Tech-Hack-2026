@@ -30,6 +30,8 @@ import {
   type PageDraft,
 } from "../../lib/draftStore";
 import { EmbeddedTable } from "./extensions/embeddedTable";
+import { LiveBinding } from "./extensions/liveBinding";
+import { BindingPickerModal } from "./BindingPickerModal";
 import { ImageBlock } from "./extensions/imageBlock";
 import { CalloutBlock } from "./extensions/calloutBlock";
 import { SlashCommand } from "./extensions/slashCommand";
@@ -84,6 +86,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const [revision, setRevision] = useState(page.revision);
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
+  const [bindingPickerOpen, setBindingPickerOpen] = useState(false);
   const [pageLinkPickerOpen, setPageLinkPickerOpen] = useState(false);
   const [helpOpen, setHelpOpen] = useState(false);
   const [shareOpen, setShareOpen] = useState(false);
@@ -410,12 +413,14 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           excludePageId: page.id,
         }),
         EmbeddedTable,
+        LiveBinding,
         ImageBlock,
         CalloutBlock,
         SlashCommand.configure({
           onInsertTable: () => setTablePickerOpen(true),
           onInsertPageLink: () => setPageLinkPickerOpen(true),
           onInsertImage: () => imageInputRef.current?.click(),
+          onInsertBinding: () => setBindingPickerOpen(true),
           onAiAction: (action: AiAction) => {
             const ed = editorRef.current;
             if (!ed) return;
@@ -647,6 +652,32 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
     scheduleSave(JSON.stringify(ed.getJSON()));
   }
 
+  function onBindingPicked(b: {
+    tableId: string;
+    tableName: string;
+    aggregation: string;
+    field: string | null;
+    filter: unknown;
+    label: string | null;
+  }) {
+    const ed = editorRef.current;
+    if (!ed) return;
+    ed.chain()
+      .focus()
+      .insertContent({
+        type: "liveBinding",
+        attrs: {
+          tableId: b.tableId,
+          aggregation: b.aggregation,
+          field: b.field,
+          filter: b.filter,
+          label: b.label,
+        },
+      })
+      .run();
+    scheduleSave(JSON.stringify(ed.getJSON()));
+  }
+
   function onTablePicked(t: TableSummary & { viewId?: string | null; viewType?: string }) {
     const ed = editorRef.current;
     if (!ed) return;
@@ -773,6 +804,11 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         />
       )}
       <TablePickerModal open={tablePickerOpen} onClose={() => setTablePickerOpen(false)} onPick={onTablePicked} />
+      <BindingPickerModal
+        open={bindingPickerOpen}
+        onClose={() => setBindingPickerOpen(false)}
+        onPick={onBindingPicked}
+      />
       <PagePickerModal
         open={pageLinkPickerOpen}
         currentPageId={page.id}

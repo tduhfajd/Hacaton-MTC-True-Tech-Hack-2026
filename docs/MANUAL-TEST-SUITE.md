@@ -1153,6 +1153,48 @@ docker compose restart collab
 
 ---
 
+### TC-056: Live data bindings — inline метрика из MWS Tables
+
+- Priority: `P0`
+- Covers: `UC-TB-01`, Phase 2/B1 (ADR-012)
+- Scenario: пользователь вставляет на страницу inline-pill `{{table:id.count where status=...}}`, значение считается на backend, показывается live-цифра с авто-refresh.
+
+#### Preconditions
+
+- Стек запущен (`docker compose up -d`), `curl http://localhost:3000/api/tables` возвращает список, включая `dstiun2FMYk56FlEgS` («Задачи спринта»).
+- Страница открыта, редактор в focus.
+
+#### Steps
+
+1. В новой строке набрать `/binding` → в slash-menu появляется пункт **«Live-биндинг»**.
+2. Выбрать его → открывается `BindingPickerModal`, шаг «Выбор таблицы».
+3. Выбрать «Задачи спринта» → шаг «Конфигурация биндинга».
+4. Оставить агрегацию `count`, включить фильтр, выбрать `field = "Статус"`, `op = "="`, `value = "Готово"`, label = `задач готово`.
+5. Нажать **«Вставить»**.
+6. В тексте появляется зелёный pill: `5 задач готово` (значение зависит от данных, но > 0).
+7. Кликнуть по pill → открывается popover с формулой `{{table:dstiun2FMYk56FlEgS.count() where Статус="Готово"}}`, `Records: 5`, `Updated: … s ago`, кнопки `Обновить` / `Удалить` / `Закрыть`.
+8. Нажать **«Обновить»** → pill кратко мигает в loading-state и возвращается в ok.
+9. F5 / перезагрузить страницу → после mount pill снова показывает значение (binding восстановлен из persisted JSON).
+10. Backend-health: `curl -X POST http://localhost:3000/api/bindings/evaluate -H 'Content-Type: application/json' -d '{"bindings":[{"tableId":"dstiun2FMYk56FlEgS","aggregation":"count","field":null,"filter":null}]}'` → `200`, `results[0].ok: true`, `displayValue` = число.
+11. Вставить 3–4 биндинга подряд на одну страницу → в DevTools → Network виден **один** POST `/api/bindings/evaluate` с массивом из 3–4 элементов (client-side coalesce 50 мс).
+
+#### Expected Result
+
+- Значение pill совпадает с реальными данными таблицы (проверить через `GET /api/tables/dstiun2FMYk56FlEgS/records?view=…` + ручной подсчёт).
+- При фильтре `Статус = Готово` backend отдаёт только подходящие записи; `count` = число таких строк.
+- Popover показывает ту же формулу, что сохраняется в ProseMirror JSON (`stringifyBinding` ↔ `parseBinding`).
+- Несколько биндингов на странице батчатся в один HTTP-запрос; второй запрос в пределах `CACHE_TTL` (10 с) возвращается из backend cache.
+- После reload значения снова доступны без ручного клика — auto-fetch на mount + NodeView polling каждые 30 с.
+
+#### Edge-cases to record
+
+- Если `displayValue` = `—` и класс pill = `wl-live-binding-error`, проверить `error` в popover и логи backend (`BindingEvaluationService`).
+- Если нужна агрегация `sum/avg/min/max`, в wizard'е появляется обязательный select «Поле»; без него кнопка `Вставить` disabled.
+- Фильтр на пустом значении блокирует insert (валидация в modal).
+- Удаление pill через popover → `deleteNode()` убирает его из документа без battles с TipTap history.
+
+---
+
 ## 4. Командный прогон перед сдачей
 
 Если времени мало, но нужен сильный confidence pass, обязательно выполнить:
