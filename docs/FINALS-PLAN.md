@@ -61,22 +61,31 @@ last_updated: 2026-04-19
 
 **Критерий готовности:** выполнен — 3-уровневая структура создаётся, drag-and-drop работает (before/inside/after + root), breadcrumbs обновляются, удаление родителя убирает всё поддерево по подтверждению.
 
-### A2 — Identity layer (nickname-based) ⬜
+### A2 — Identity layer (nickname-based) ✅
 
-**Проблема:** `QA.md` (пункт 10) допускает произвольную модель пользователей. Сейчас `author` пустой — жюри спросит «кто что редактировал». Нужно хотя бы минимальный identity.
+**Проблема:** `QA.md` (пункт 10) допускает произвольную модель пользователей. Раньше `author` был пустым, жюри не мог бы отличить «кто что редактировал». Нужен минимальный identity с пробросом во все аудит-поля.
 
-**Scope:**
-- Frontend-only store: `useIdentity()` (Zustand) хранит `{ nickname, color }` в `localStorage`.
-- Модалка первого входа: «Введите ник, выберите цвет», обязательное поле. Dev-bypass: `?nick=Alice` в URL.
-- Пробрасываем `nickname` в:
-  - `author` при `PUT /api/pages/{id}` (уже есть в DTO).
-  - `author` комментариев.
-  - Y.js `awareness` (уже частично — раскрасить курсоры именем и цветом пользователя).
-- В `VersionsPanel` и `CommentsPanel` показываем автора с цветной плашкой.
-- Кнопка «Сменить ник» в топ-баре (маленькая аватарка с инициалами).
+**Что сделано:**
+- `frontend/src/lib/collabIdentity.ts` — единый источник правды для identity в приложении. Хранит `{ name, color, emoji? }` в `localStorage` под ключом `wikilive-collab-user`. Палитра из 10 цветов и 16 эмодзи, защита от мусорных значений при чтении (non-palette цвет или отсутствующий эмодзи → нормализуется). Публичный API: `getCollabUser`, `setCollabUser`, `subscribeIdentity`, `isDefaultIdentity`.
+- Смена identity через `setCollabUser` рассылает синтетический `wikilive-identity-changed` + нативный `storage` event — все открытые вкладки WikiLive в одном браузере синхронизируются автоматически.
+- React-хук `useIdentity()` (`frontend/src/hooks/useIdentity.ts`) подписывается на identity-события и ререндерит компоненты при смене ника, цвета или эмодзи.
+- Модалка `IdentityModal` (`components/identity/IdentityModal.tsx`): ник (1–32 символа), палитра цветов, выбор эмодзи, превью аватарки. Enter сохраняет, Escape отменяет, клик по backdrop закрывает (кроме onboarding). Режим `required` (без «Отмена») используется для первичного онбординга.
+- Бейдж `IdentityBadge` в футере сайдбара (`components/identity/IdentityBadge.tsx`): цветной кружок с эмодзи + имя + карандаш; клик открывает модалку. Сайдбар расширен флекс-футером (`.wl-sidebar-footer`), который крепится вниз и не скроллится вместе с деревом.
+- Первичный онбординг в `App.tsx`: если `isDefaultIdentity` (имя начинается с «Участник ») и флаг `wl-identity-onboarding-seen` ещё не стоит, при первом рендере открывается `IdentityModal` в обязательном режиме.
+- Проброс автора в API:
+  - `PageEditor` использует `useIdentity()` вместо одноразового snapshot, `collabUser.name` теперь передаётся в `savePage` (обе ветки — первичная и retry после 409) и в `createComment`.
+  - Зависимость `collabUser.name` добавлена в `useCallback([...])` `flushSave`, иначе после смены ника колбэк оставался бы stale и писал старого автора.
+  - `CommentsPanel.handleCreate` также использует `useIdentity()` и передаёт `author` — раньше создавал комментарий без автора.
+  - `SyncEntry` расширен опциональным `author`, `PageEditor.pushSyncQueue` теперь кладёт `collabUser.name` вместе с оффлайн-сейвом; `useOfflineSync` переносит его в `savePage` при онлайн-синке. Это сохраняет автора даже если юзер успел сменить ник, пока был offline.
+- Y.js awareness: `useWikiCollab` получает identity как реактивный пропс, `awareness.setLocalStateField("user", user)` пере-триггерится при смене identity, `CollaborationCursor` (TipTap) автоматически перерисует курсор с новым цветом.
+- CSS: `wl-sidebar-footer`, `wl-identity-badge`, `wl-identity-avatar`, `wl-identity-name`, `wl-identity-edit` — в `index.css`, дизайн консистентен с существующими токенами (радиусы, цвета, тени, focus-ring).
 
 **Тесты:**
-- Frontend: unit на `useIdentity` + снапшот модалки.
+- `frontend/src/lib/collabIdentity.test.ts` — 8/8 pass: дефолт-генерация с валидными цветом/эмодзи, persist/restore, восстановление кастомного identity, fallback при non-palette цвете, оповещение подписчиков при `setCollabUser`, отклонение пустого имени, сохранение текущего цвета при некорректном патче, корректный unsubscribe.
+- Full frontend suite: **37/37 тестов зелёных**, `vite build` успешен, `tsc --noEmit` по затронутым файлам чист (остались только пре-существующие ошибки в `EditorBubbleMenu`, `imageBlock.ts`, `collabUrl.test.ts`, `textDiff.test.ts` — вне scope A2).
+
+**Отложено в Phase 3 (C3 — design polish):**
+- Цветные плашки автора в `VersionsPanel`/`CommentsPanel` (сейчас показывается просто имя + первая буква на сером фоне). Требует дополнительного API: backend должен вернуть не только `author`, но и `authorColor`. Альтернатива — хранить color-by-name mapping на фронте через `localStorage` кросс-вкладочного кэша. Оставил как задачу `C3.identity-chips` до полировки UI.
 - Backend уже умеет принимать `author` — добавить проверку в существующем `PageServiceTest`, что `author` сохраняется в `PageVersion`.
 
 **Критерий готовности:** два окна браузера с разными никами → видим имена в курсорах, версиях, комментариях.

@@ -5,8 +5,13 @@ import { PageEditorView } from "./pages/PageEditorView";
 import { Sidebar } from "./components/sidebar/Sidebar";
 import { GraphModal } from "./components/graph/GraphModal";
 import { SearchPalette } from "./components/SearchPalette";
+import { IdentityModal } from "./components/identity/IdentityModal";
 import { useOfflineSync } from "./hooks/useOfflineSync";
+import { useIdentity } from "./hooks/useIdentity";
+import { isDefaultIdentity } from "./lib/collabIdentity";
 import { listPagesTree, type PageSummary } from "./api";
+
+const ONBOARDING_SEEN_KEY = "wl-identity-onboarding-seen";
 
 export default function App() {
   useOfflineSync();
@@ -16,6 +21,29 @@ export default function App() {
   const location = useLocation();
   const isEditor = location.pathname.startsWith("/page/");
   const currentPageId = isEditor ? location.pathname.split("/page/")[1] : undefined;
+
+  const identity = useIdentity();
+  const [onboardingOpen, setOnboardingOpen] = useState(false);
+  useEffect(() => {
+    let seen = false;
+    try {
+      seen = localStorage.getItem(ONBOARDING_SEEN_KEY) === "1";
+    } catch {
+      /* ignore storage errors */
+    }
+    if (!seen && isDefaultIdentity(identity)) {
+      setOnboardingOpen(true);
+    }
+  }, [identity]);
+
+  const closeOnboarding = useCallback(() => {
+    try {
+      localStorage.setItem(ONBOARDING_SEEN_KEY, "1");
+    } catch {
+      /* ignore */
+    }
+    setOnboardingOpen(false);
+  }, []);
 
   return (
     <div className="wl-app">
@@ -83,6 +111,10 @@ export default function App() {
       />
 
       <SearchPalette onOpenGraph={() => setGraphOpen(true)} />
+
+      {onboardingOpen && (
+        <IdentityModal initial={identity} onClose={closeOnboarding} required />
+      )}
     </div>
   );
 }
