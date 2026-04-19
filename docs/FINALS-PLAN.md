@@ -332,5 +332,5 @@ last_updated: 2026-04-19
 - `feature/finals-plan` — создание этого плана и коммит стратегических документов.
 - `feature/A1-page-hierarchy` → merged в `main`: иерархия страниц (DnD, breadcrumbs, быстрое создание подстраницы).
 - `feature/A2-identity` → merged в `main`: identity layer (ник, цвет, эмодзи-аватар, onboarding, передача `author` в сохранения и коммиты).
-- `feature/A3-share-links` → **merge pending**: публичные read-only ссылки (`/share/{token}`), ShareModal, backend share-сервис с тестами.
+- `feature/A3-share-links` → merged в `main`: публичные read-only ссылки (`/share/{token}`), ShareModal, backend share-сервис с тестами.
 - Далее: `feature/A4-collab-resilience`.
