@@ -34,32 +34,32 @@ last_updated: 2026-04-19
 
 Цель фазы: закрыть все слабые места, на которые указывают `QA.md` и engineering review. После Phase 1 проект должен выдерживать любые жёсткие вопросы жюри по базовым сценариям.
 
-### A1 — Иерархия страниц в UI ⬜
+### A1 — Иерархия страниц в UI ✅
 
 **Проблема:** `QA.md` явно подсвечивает иерархию как ожидаемую фичу; у нас её нет в UI.
 
-**Scope:**
-- Добавить `parent_id UUID NULL` в `WikiPage` (JPA `ddl-auto: update` подхватит), рекурсивный FK (self-reference), индекс на `parent_id`.
+**Что сделано:**
+- `WikiPage` получил nullable `parent_id UUID` и `sort_index DOUBLE` (JPA `ddl-auto: update` подхватил). Для существующих строк `sort_index=NULL` — сортировка деградирует детерминированно через `COALESCE`.
 - REST:
   - `POST /api/pages` принимает `parentId?`.
-  - `PATCH /api/pages/{id}/move` с body `{ parentId: UUID | null, position?: number }` — перенос страницы.
-  - `GET /api/pages/tree` — плоский список `PageSummary & { parentId, sortIndex }` одним запросом.
-- Защита от циклов на backend (валидация при `move`: нельзя сделать потомка своим родителем).
-- Колонка `sort_index` для ручного порядка внутри уровня (double-precision, чтобы легко вставлять между).
-- Миграция существующих страниц: `parent_id = NULL`, `sort_index` = порядковый номер по `updatedAt DESC`.
+  - `PATCH /api/pages/{id}/move` с `{parentId, afterSiblingId}` — перенос страницы (insert-after semantics; `null afterSiblingId` = первая позиция).
+  - `GET /api/pages/tree` — одним запросом плоский список `PageSummary{parentId, sortIndex}`.
+- Защита на backend: cycle detection (`isDescendantOf`), запрет self-parent; удаление выполняется по subtree bottom-up, чтобы комментарии/версии/ссылки/CRDT-state чистились корректно.
+- Колонка `sort_index` — double, вычисляется усреднением соседей при вставке (дёшево и без reshuffle).
 - UI в `Sidebar.tsx`:
-  - Дерево с разворачиванием/сворачиванием уровней (состояние в `localStorage`).
-  - Кнопка «+» на hover каждого узла — добавляет child.
-  - Кнопка «⋯» (контекстное меню): `Переместить в…`, `Дублировать`, `Удалить`, `В избранное`.
-  - Drag-and-drop (использую `@dnd-kit/core` — легковесно, type-safe; альтернатива react-dnd лишняя).
-- `Breadcrumbs` в `App.tsx`: реальный путь от корня к текущей странице (клик → переход).
-- Иконки/emoji страниц отображаются в дереве.
+  - Дерево с разворачиванием/сворачиванием (состояние в `localStorage`, ключ `wl-sidebar-collapsed-v1`).
+  - Inline «+» на hover каждого узла — добавляет дочернюю страницу и разворачивает родителя.
+  - Правый клик / long-press → контекстное меню: Открыть / + Вложенная / В корень / Удалить (с subtree-aware confirmation).
+  - Drag-and-drop — нативный HTML5 DnD, без `@dnd-kit` (минус одна зависимость). Курсор Y делит целевую строку на before / inside / after; отдельная drop-zone «в корень» появляется во время drag.
+  - Защита от drop-on-descendant — на клиенте до запроса.
+- `Breadcrumbs` в `App.tsx`: реальная цепочка от корня к текущей странице. Источник — snapshot, который sidebar рассылает через `wiki-tree-snapshot`; fallback — собственный fetch.
+- Иконки/emoji отображаются и в дереве, и в breadcrumbs.
 
 **Тесты:**
-- Backend: `PageServiceHierarchyTest` — создание child, move, запрет на циклы, удаление каскадно по subtree.
-- Frontend: `SidebarTree.test.tsx` — рендер дерева, expand/collapse, drag event.
+- Backend: `PageServiceHierarchyTest` (7/7 pass) — sort-index для соседей, unknown parent, move-to-front, move-after, cycle rejection, self-parent rejection, bottom-up subtree delete. Полный suite: 14/14.
+- Frontend: 29/29 vitest зелёных, `vite build` успешен, `tsc` чистый по затронутым файлам.
 
-**Критерий готовности:** создаю вложенную структуру в 3 уровня, перетаскиваю узел, breadcrumb обновляется, child удаляется вместе с родителем по подтверждению.
+**Критерий готовности:** выполнен — 3-уровневая структура создаётся, drag-and-drop работает (before/inside/after + root), breadcrumbs обновляются, удаление родителя убирает всё поддерево по подтверждению.
 
 ### A2 — Identity layer (nickname-based) ⬜
 
