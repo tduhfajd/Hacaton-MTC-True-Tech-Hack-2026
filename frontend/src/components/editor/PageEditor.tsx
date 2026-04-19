@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import type { Editor } from "@tiptap/core";
 import Highlight from "@tiptap/extension-highlight";
@@ -46,7 +46,7 @@ import { mentionSuggestion } from "./extensions/mentionSuggestion";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import { useWikiCollab } from "../../hooks/useWikiCollab";
-import { getCollabUser } from "../../lib/collabIdentity";
+import { useIdentity } from "../../hooks/useIdentity";
 import { tipTapToMarkdown, downloadMarkdown, copyMarkdown, exportPdf } from "../../lib/exportMarkdown";
 import { markdownToHtml } from "../../lib/markdownToHtml";
 import type { AiAction } from "../../api";
@@ -88,7 +88,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const [aiAction, setAiAction] = useState<{ action: AiAction; text: string } | null>(null);
   const navigate = useNavigate();
 
-  const collabUser = useMemo(() => getCollabUser(), []);
+  const collabUser = useIdentity();
   const { ydoc, provider, status: collabStatus, peers } = useWikiCollab(page.id, collabUser);
 
   const navigateRef = useRef(navigate);
@@ -153,6 +153,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           contentJson: docJson,
           expectedRevision: revisionRef.current,
           queuedAt: Date.now(),
+          author: collabUser.name,
         });
         setSaveState("dirty");
         return;
@@ -225,7 +226,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         }
       }
     },
-    [page.id, onPageUpdated]
+    [page.id, onPageUpdated, collabUser.name]
   );
 
   const scheduleSave = useCallback(

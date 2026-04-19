@@ -6,6 +6,7 @@ import {
   deleteComment,
   type CommentData,
 } from "../../api";
+import { useIdentity } from "../../hooks/useIdentity";
 
 type Props = Readonly<{ pageId: string }>;
 
@@ -13,6 +14,7 @@ export function CommentsPanel({ pageId }: Props) {
   const [items, setItems] = useState<CommentData[] | null>(null);
   const [draft, setDraft] = useState("");
   const [creating, setCreating] = useState(false);
+  const identity = useIdentity();
 
   useEffect(() => {
     let cancelled = false;
@@ -40,7 +42,7 @@ export function CommentsPanel({ pageId }: Props) {
     if (!draft.trim()) return;
     setCreating(true);
     try {
-      const c = await createComment(pageId, draft.trim());
+      const c = await createComment(pageId, draft.trim(), undefined, undefined, identity.name);
       setItems((prev) => [c, ...(prev ?? [])]);
       setDraft("");
     } catch { /* ignore */ }

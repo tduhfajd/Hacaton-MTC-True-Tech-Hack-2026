@@ -27,6 +27,7 @@ export function useOfflineSync() {
               entry.title,
               entry.contentJson,
               entry.expectedRevision,
+              entry.author,
             );
             await removeSyncEntry(entry.pageId);
           } catch (err) {

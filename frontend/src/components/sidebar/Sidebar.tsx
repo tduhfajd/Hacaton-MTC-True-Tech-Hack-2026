@@ -7,6 +7,7 @@ import {
   movePage,
   type PageSummary,
 } from "../../api";
+import { IdentityBadge } from "../identity/IdentityBadge";
 
 type Props = Readonly<{ open: boolean; onToggle: () => void }>;
 
@@ -452,6 +453,10 @@ export function Sidebar({ open }: Props) {
           onDelete={() => handleDelete(contextMenu.id)}
         />
       )}
+
+      <div className="wl-sidebar-footer">
+        <IdentityBadge />
+      </div>
     </aside>
   );
 }

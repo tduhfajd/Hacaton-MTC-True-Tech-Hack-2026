@@ -77,6 +77,8 @@ export type SyncEntry = {
   contentJson: string;
   expectedRevision: number;
   queuedAt: number;
+  /** Display name of the user who made the offline edit; preserved even if identity changes before sync. */
+  author?: string;
 };
 
 export async function getSyncQueue(): Promise<SyncEntry[]> {
