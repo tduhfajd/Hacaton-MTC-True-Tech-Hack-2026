@@ -1,8 +1,14 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useReducer, useState } from "react";
 import { HocuspocusProvider } from "@hocuspocus/provider";
 import * as Y from "yjs";
 import { collabWebSocketUrl } from "../lib/collabUrl";
 import type { CollabUser } from "../lib/collabIdentity";
+import {
+  initialCollabState,
+  reduceCollabStatus,
+  type CollabEvent,
+  type CollabState,
+} from "../lib/collabStatus";
 
 export type CollabPeer = { clientId: number; name: string; color: string };
 
@@ -11,22 +17,35 @@ export function useWikiCollab(pageId: string, user: CollabUser) {
 
   const provider = useMemo(
     () =>
+      // Hocuspocus defaults already do exponential backoff with jitter on
+      // the embedded WebSocket: initialDelay 0ms → delay 1s → factor 2 →
+      // maxDelay 30s, unlimited retries. Good enough for our resilience
+      // story — see ADR-011.
       new HocuspocusProvider({
         url: collabWebSocketUrl(),
         name: `wikilive-page-${pageId}`,
         document: ydoc,
       }),
-    [pageId, ydoc]
+    [pageId, ydoc],
   );
 
-  const [status, setStatus] = useState<"connecting" | "connected" | "disconnected">("connecting");
+  const [collabState, dispatch] = useReducer<
+    (s: CollabState, e: CollabEvent) => CollabState
+  >(reduceCollabStatus, initialCollabState);
+
   const [peers, setPeers] = useState<CollabPeer[]>([]);
+
+  // Reset state machine when the underlying provider changes (new page).
+  useEffect(() => {
+    dispatch({ type: "reset" });
+  }, [provider]);
 
   useEffect(() => {
     const onStatus = (ev: { status: string }) => {
-      if (ev.status === "connected") setStatus("connected");
-      else if (ev.status === "disconnected") setStatus("disconnected");
-      else setStatus("connecting");
+      if (ev.status === "connected") dispatch({ type: "provider", status: "connected" });
+      else if (ev.status === "disconnected")
+        dispatch({ type: "provider", status: "disconnected" });
+      else dispatch({ type: "provider", status: "connecting" });
     };
     provider.on("status", onStatus);
     return () => {
@@ -61,5 +80,13 @@ export function useWikiCollab(pageId: string, user: CollabUser) {
     };
   }, [provider]);
 
-  return { ydoc, provider, status, peers };
+  return {
+    ydoc,
+    provider,
+    status: collabState.status,
+    attempts: collabState.attempts,
+    lastConnectedAt: collabState.lastConnectedAt,
+    collabState,
+    peers,
+  };
 }
