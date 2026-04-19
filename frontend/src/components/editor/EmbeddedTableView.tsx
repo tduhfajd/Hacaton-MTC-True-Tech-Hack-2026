@@ -1,7 +1,20 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { NodeViewProps } from "@tiptap/react";
 import { NodeViewWrapper } from "@tiptap/react";
+import type { HocuspocusProvider } from "@hocuspocus/provider";
 import { getTableRecords, getTableFields, updateTableRow, type TableField } from "../../api";
+
+/**
+ * Remote cell focus broadcast by a peer via Y.js awareness.
+ * See ADR-019 — C2-lite Presence for the wire format.
+ */
+type RemoteCellFocus = {
+  clientId: number;
+  name: string;
+  color: string;
+  recordId: string;
+  fieldId: string;
+};
 
 type RecordRow = { recordId?: string; fields: Record<string, unknown> };
 type SortDir = "asc" | "desc" | null;
@@ -44,6 +57,74 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
   const [metricCol, setMetricCol] = useState<string>("");
   const editRef = useRef<HTMLInputElement>(null);
   const lastLoad = useRef(0);
+
+  // C2-lite presence (ADR-019): a peer's edit focus on a specific cell
+  // of THIS embedded table, rendered as a coloured overlay + dot avatar.
+  const presenceProvider = (editor?.storage as
+    | { collabPresence?: { provider?: HocuspocusProvider | null } }
+    | undefined)?.collabPresence?.provider ?? null;
+  const [remoteFocus, setRemoteFocus] = useState<RemoteCellFocus[]>([]);
+
+  useEffect(() => {
+    const awareness = presenceProvider?.awareness;
+    if (!awareness) return;
+    const myClientId = awareness.clientID;
+    const sync = () => {
+      const items: RemoteCellFocus[] = [];
+      awareness.getStates().forEach(
+        (state: Record<string, unknown>, clientId: number) => {
+          if (clientId === myClientId) return;
+          const cf = state.cellFocus as
+            | { tableId?: string; recordId?: string; fieldId?: string }
+            | null
+            | undefined;
+          if (!cf || cf.tableId !== tableId || !cf.recordId || !cf.fieldId) return;
+          const u = state.user as { name?: string; color?: string } | undefined;
+          items.push({
+            clientId,
+            name: u?.name ?? "Гость",
+            color: u?.color ?? "#64748b",
+            recordId: cf.recordId,
+            fieldId: cf.fieldId,
+          });
+        },
+      );
+      setRemoteFocus(items);
+    };
+    awareness.on("change", sync);
+    sync();
+    return () => {
+      awareness.off("change", sync);
+    };
+  }, [presenceProvider, tableId]);
+
+  const remoteByCell = useMemo(() => {
+    const map = new Map<string, RemoteCellFocus>();
+    for (const item of remoteFocus) {
+      map.set(`${item.recordId}\u0000${item.fieldId}`, item);
+    }
+    return map;
+  }, [remoteFocus]);
+
+  const setLocalCellFocus = useCallback(
+    (recordId: string | undefined, fieldId: string) => {
+      const awareness = presenceProvider?.awareness;
+      if (!awareness || !recordId) return;
+      awareness.setLocalStateField("cellFocus", { tableId, recordId, fieldId });
+    },
+    [presenceProvider, tableId],
+  );
+
+  const clearLocalCellFocus = useCallback(() => {
+    presenceProvider?.awareness?.setLocalStateField("cellFocus", null);
+  }, [presenceProvider]);
+
+  // Clear presence if this table node unmounts (route change, deletion).
+  useEffect(() => {
+    return () => {
+      clearLocalCellFocus();
+    };
+  }, [clearLocalCellFocus]);
 
   const load = useCallback(async () => {
     if (!tableId) {
@@ -163,6 +244,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
     const rec = displayRecords[rowIdx];
     setEditCell({ row: rowIdx, col });
     setEditValue(rec ? String(rec.fields[col] ?? "") : "");
+    setLocalCellFocus(rec?.recordId, col);
     setTimeout(() => editRef.current?.focus(), 30);
   }
 
@@ -185,6 +267,12 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
       }
     }
     setEditCell(null);
+    clearLocalCellFocus();
+  }
+
+  function cancelEdit() {
+    setEditCell(null);
+    clearLocalCellFocus();
   }
 
   function setDisplayMode(next: DisplayMode) {
@@ -606,45 +694,84 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
               <tbody>
                 {displayRecords.map((r, ri) => (
                   <tr key={r.recordId ?? ri}>
-                    {columns.map((c) => (
-                      <td
-                        key={c}
-                        onDoubleClick={() => startEdit(ri, c)}
-                        style={{
-                          borderBottom: "1px solid var(--color-border)",
-                          padding: "5px 8px",
-                          cursor: "default",
-                          background:
-                            editCell?.row === ri && editCell?.col === c
+                    {columns.map((c) => {
+                      const peer = r.recordId
+                        ? remoteByCell.get(`${r.recordId}\u0000${c}`)
+                        : undefined;
+                      const isMyEdit = editCell?.row === ri && editCell?.col === c;
+                      return (
+                        <td
+                          key={c}
+                          onDoubleClick={() => startEdit(ri, c)}
+                          style={{
+                            borderBottom: "1px solid var(--color-border)",
+                            padding: "5px 8px",
+                            cursor: "default",
+                            background: isMyEdit
                               ? "var(--color-bg-primary)"
-                              : "transparent",
-                        }}
-                        title="Двойной клик — редактировать"
-                      >
-                        {editCell?.row === ri && editCell?.col === c ? (
-                          <input
-                            ref={editRef}
-                            value={editValue}
-                            onChange={(e) => setEditValue(e.target.value)}
-                            onBlur={commitEdit}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") commitEdit();
-                              if (e.key === "Escape") setEditCell(null);
-                            }}
-                            style={{
-                              width: "100%",
-                              border: "1px solid var(--color-accent)",
-                              borderRadius: "var(--radius-sm)",
-                              padding: "2px 4px",
-                              fontSize: 13,
-                              outline: "none",
-                            }}
-                          />
-                        ) : (
-                          formatCell(r.fields[c])
-                        )}
-                      </td>
-                    ))}
+                              : peer
+                                ? `${peer.color}14`
+                                : "transparent",
+                            boxShadow: peer ? `inset 0 0 0 2px ${peer.color}` : undefined,
+                            position: "relative",
+                          }}
+                          title={
+                            peer
+                              ? `${peer.name} редактирует эту ячейку`
+                              : "Двойной клик — редактировать"
+                          }
+                        >
+                          {peer && (
+                            <span
+                              aria-hidden
+                              style={{
+                                position: "absolute",
+                                top: -6,
+                                right: -6,
+                                width: 14,
+                                height: 14,
+                                borderRadius: "50%",
+                                background: peer.color,
+                                border: "2px solid var(--color-bg-primary)",
+                                fontSize: 8,
+                                color: "#fff",
+                                display: "inline-flex",
+                                alignItems: "center",
+                                justifyContent: "center",
+                                fontWeight: 700,
+                                boxShadow: "0 1px 2px rgba(0,0,0,0.15)",
+                                pointerEvents: "none",
+                                zIndex: 1,
+                              }}
+                            >
+                              {peer.name.slice(0, 1).toUpperCase()}
+                            </span>
+                          )}
+                          {isMyEdit ? (
+                            <input
+                              ref={editRef}
+                              value={editValue}
+                              onChange={(e) => setEditValue(e.target.value)}
+                              onBlur={commitEdit}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") commitEdit();
+                                if (e.key === "Escape") cancelEdit();
+                              }}
+                              style={{
+                                width: "100%",
+                                border: "1px solid var(--color-accent)",
+                                borderRadius: "var(--radius-sm)",
+                                padding: "2px 4px",
+                                fontSize: 13,
+                                outline: "none",
+                              }}
+                            />
+                          ) : (
+                            formatCell(r.fields[c])
+                          )}
+                        </td>
+                      );
+                    })}
                   </tr>
                 ))}
               </tbody>
