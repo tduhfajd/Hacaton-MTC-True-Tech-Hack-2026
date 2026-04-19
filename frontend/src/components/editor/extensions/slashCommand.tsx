@@ -11,6 +11,7 @@ export type SlashCommandOptions = {
   onInsertTable: () => void;
   onInsertPageLink: () => void;
   onInsertImage: () => void;
+  onInsertBinding: () => void;
   onAiAction: (action: AiSlashAction) => void;
 };
 
@@ -34,6 +35,7 @@ function buildSlashItems(
   onInsertTable: () => void,
   onInsertPageLink: () => void,
   onInsertImage: () => void,
+  onInsertBinding: () => void,
   onAiAction: (action: AiSlashAction) => void
 ): SlashMenuItem[] {
   const q = query.toLowerCase();
@@ -129,6 +131,12 @@ function buildSlashItems(
       run: () => onInsertTable(),
     },
     {
+      title: "Live-биндинг",
+      description: "Инлайн-число из MWS Tables: count/sum/avg/min/max",
+      aliases: ["binding", "live", "биндинг", "метрика", "count", "kpi"],
+      run: () => onInsertBinding(),
+    },
+    {
       title: "Изображение",
       description: "Вставить изображение в статью",
       aliases: ["image", "img", "photo", "картинка", "фото"],
@@ -199,6 +207,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
       onInsertTable: () => {},
       onInsertPageLink: () => {},
       onInsertImage: () => {},
+      onInsertBinding: () => {},
       onAiAction: () => {},
     };
   },
@@ -207,6 +216,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
     const onInsertTable = this.options.onInsertTable;
     const onInsertPageLink = this.options.onInsertPageLink;
     const onInsertImage = this.options.onInsertImage;
+    const onInsertBinding = this.options.onInsertBinding;
     const onAiAction = this.options.onAiAction;
 
     return [
@@ -219,7 +229,8 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
           editor.chain().focus().deleteRange(range).run();
           props.run(editor);
         },
-        items: ({ query }) => buildSlashItems(query, onInsertTable, onInsertPageLink, onInsertImage, onAiAction),
+        items: ({ query }) =>
+          buildSlashItems(query, onInsertTable, onInsertPageLink, onInsertImage, onInsertBinding, onAiAction),
         render: () => {
           let component: ReactRenderer | null = null;
           let popup: Instance | null = null;

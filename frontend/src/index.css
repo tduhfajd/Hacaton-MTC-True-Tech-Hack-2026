@@ -706,3 +706,124 @@ a:hover {
   overflow-y: auto;
   padding: var(--space-6);
 }
+
+/* Live data binding (inline pill) */
+.wl-live-binding {
+  position: relative;
+  display: inline-block;
+  vertical-align: baseline;
+  line-height: 1;
+}
+.wl-live-binding-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.4;
+  cursor: pointer;
+  user-select: none;
+  border: 1px solid transparent;
+  transition: background-color var(--transition-fast), border-color var(--transition-fast);
+}
+.wl-live-binding-pill:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 1px;
+}
+.wl-live-binding-ok .wl-live-binding-pill {
+  background: #dcfce7;
+  border-color: #86efac;
+  color: #166534;
+}
+.wl-live-binding-ok .wl-live-binding-pill:hover {
+  background: #bbf7d0;
+}
+.wl-live-binding-loading .wl-live-binding-pill {
+  background: #e0e7ff;
+  border-color: #c7d2fe;
+  color: #3730a3;
+  animation: wl-lb-pulse 1.2s ease-in-out infinite;
+}
+.wl-live-binding-error .wl-live-binding-pill {
+  background: #fee2e2;
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.wl-live-binding-label {
+  font-weight: 500;
+  opacity: 0.8;
+}
+@keyframes wl-lb-pulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.55; }
+}
+
+.wl-live-binding-popover {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 0;
+  z-index: 1000;
+  min-width: 240px;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-lg, 0 8px 24px rgba(0,0,0,0.12));
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--color-text-primary);
+  user-select: text;
+  white-space: normal;
+}
+.wl-live-binding-popover-title {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--color-text-secondary);
+}
+.wl-live-binding-popover-formula {
+  display: block;
+  background: var(--color-bg-secondary, #f4f4f5);
+  padding: 4px 6px;
+  border-radius: var(--radius-sm, 4px);
+  font-family: var(--font-mono, monospace);
+  font-size: 11.5px;
+  word-break: break-all;
+}
+.wl-live-binding-popover-error {
+  color: #991b1b;
+}
+.wl-live-binding-popover-meta {
+  color: var(--color-text-tertiary);
+  font-size: 11.5px;
+}
+.wl-live-binding-popover-actions {
+  display: flex;
+  gap: 6px;
+  margin-top: 2px;
+}
+.wl-live-binding-popover-actions button {
+  padding: 3px 8px;
+  font-size: 11.5px;
+  border-radius: var(--radius-sm, 4px);
+  border: 1px solid var(--color-border);
+  background: var(--color-bg-primary);
+  cursor: pointer;
+  transition: background-color var(--transition-fast);
+}
+.wl-live-binding-popover-actions button:hover {
+  background: var(--color-bg-hover, #f4f4f5);
+}
+.wl-live-binding-popover-actions .wl-live-binding-danger {
+  border-color: #fecaca;
+  color: #991b1b;
+}
+.wl-live-binding-popover-actions .wl-live-binding-danger:hover {
+  background: #fee2e2;
+}
+
