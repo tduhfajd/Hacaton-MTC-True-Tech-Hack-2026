@@ -229,6 +229,12 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
     [displayRecords, labelCol, metricCol]
   );
 
+  const typeByCol = useMemo(() => {
+    const m = new Map<string, string>();
+    for (const f of fieldMeta) m.set(f.name, f.type);
+    return m;
+  }, [fieldMeta]);
+
   function toggleSort(col: string) {
     if (sortCol === col) {
       setSortDir(sortDir === "asc" ? "desc" : sortDir === "desc" ? null : "asc");
@@ -243,7 +249,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
     if (!isEditable) return;
     const rec = displayRecords[rowIdx];
     setEditCell({ row: rowIdx, col });
-    setEditValue(rec ? String(rec.fields[col] ?? "") : "");
+    setEditValue(rec ? toEditString(rec.fields[col], typeByCol.get(col)) : "");
     setLocalCellFocus(rec?.recordId, col);
     setTimeout(() => editRef.current?.focus(), 30);
   }
@@ -252,15 +258,17 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
     if (!editCell) return;
     const rec = displayRecords[editCell.row];
     if (rec) {
-      const oldVal = String(rec.fields[editCell.col] ?? "");
-      if (oldVal !== editValue) {
-        rec.fields[editCell.col] = editValue;
+      const oldRaw = rec.fields[editCell.col];
+      const oldEditString = toEditString(oldRaw, typeByCol.get(editCell.col));
+      if (oldEditString !== editValue) {
+        const nextValue = parseEditValue(editValue, typeByCol.get(editCell.col));
+        rec.fields[editCell.col] = nextValue;
         setRecords([...records]);
         if (rec.recordId && tableId) {
           setEditErr(null);
-          updateTableRow(tableId, rec.recordId, { [editCell.col]: editValue }).catch((e) => {
+          updateTableRow(tableId, rec.recordId, { [editCell.col]: nextValue }).catch((e) => {
             setEditErr(`Ошибка сохранения: ${e instanceof Error ? e.message : String(e)}`);
-            rec.fields[editCell.col] = oldVal;
+            rec.fields[editCell.col] = oldRaw;
             setRecords([...records]);
           });
         }
@@ -432,7 +440,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
           <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(220px, 1fr))", gap: 10 }}>
             {displayRecords.map((r, ri) => {
               const firstCol = columns[0];
-              const cardTitle = firstCol ? formatCell(r.fields[firstCol]) : `#${ri + 1}`;
+              const cardTitle = firstCol ? formatCell(r.fields[firstCol], typeByCol.get(firstCol)) : `#${ri + 1}`;
               return (
                 <div
                   key={r.recordId ?? ri}
@@ -455,7 +463,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
                     {cardTitle}
                   </div>
                   {columns.slice(1).map((c) => {
-                    const val = formatCell(r.fields[c]);
+                    const val = formatCell(r.fields[c], typeByCol.get(c));
                     if (!val) return null;
                     return (
                       <div key={c} style={{ marginBottom: 4 }}>
@@ -476,7 +484,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
           const detailCols = columns.filter((c) => c !== groupCol && c !== cardTitleCol).slice(0, 4);
           const lanes = new Map<string, RecordRow[]>();
           for (const r of displayRecords) {
-            const key = formatCell(r.fields[groupCol]) || "—";
+            const key = formatCell(r.fields[groupCol], typeByCol.get(groupCol)) || "—";
             if (!lanes.has(key)) lanes.set(key, []);
             lanes.get(key)?.push(r);
           }
@@ -554,7 +562,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
                     </div>
                     <div style={{ display: "flex", flexDirection: "column", gap: 6, padding: 8, flex: 1 }}>
                       {laneRecords.map((r, ri) => {
-                        const title = formatCell(r.fields[cardTitleCol]) || `#${ri + 1}`;
+                        const title = formatCell(r.fields[cardTitleCol], typeByCol.get(cardTitleCol)) || `#${ri + 1}`;
                         return (
                           <div
                             key={r.recordId ?? ri}
@@ -578,7 +586,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
                               {title}
                             </div>
                             {detailCols.map((c) => {
-                              const val = formatCell(r.fields[c]);
+                              const val = formatCell(r.fields[c], typeByCol.get(c));
                               if (!val) return null;
                               return (
                                 <div key={c} style={{ display: "flex", gap: 4, alignItems: "baseline", marginBottom: 2 }}>
@@ -750,6 +758,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
                           {isMyEdit ? (
                             <input
                               ref={editRef}
+                              type={editInputType(typeByCol.get(c), editValue)}
                               value={editValue}
                               onChange={(e) => setEditValue(e.target.value)}
                               onBlur={commitEdit}
@@ -767,7 +776,7 @@ export function EmbeddedTableView({ node, updateAttributes, editor }: NodeViewPr
                               }}
                             />
                           ) : (
-                            formatCell(r.fields[c])
+                            formatCell(r.fields[c], typeByCol.get(c))
                           )}
                         </td>
                       );
@@ -1268,8 +1277,71 @@ function toNumber(value: unknown): number | null {
   return null;
 }
 
-function formatCell(value: unknown): string {
-  if (value == null) return "";
+// Формат, который пользователь видит в input'е при редактировании ячейки.
+// Для DateTime показываем ISO-like (YYYY-MM-DD или YYYY-MM-DDTHH:mm),
+// чтобы не дёргать raw ms-timestamp и чтобы HTML <input type="date"> принял значение.
+function toEditString(value: unknown, fieldType?: string): string {
+  if (value == null || value === "") return "";
+  if (fieldType === "DateTime" || fieldType === "CreatedTime" || fieldType === "LastModifiedTime") {
+    const d = parseDate(value);
+    if (d) {
+      const pad = (n: number) => String(n).padStart(2, "0");
+      const y = d.getFullYear();
+      const m = pad(d.getMonth() + 1);
+      const day = pad(d.getDate());
+      const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0 || d.getSeconds() !== 0;
+      return hasTime
+        ? `${y}-${m}-${day}T${pad(d.getHours())}:${pad(d.getMinutes())}`
+        : `${y}-${m}-${day}`;
+    }
+  }
+  if (typeof value === "object") return JSON.stringify(value);
+  return String(value);
+}
+
+// Подбирает тип HTML-инпута: нативный date-picker для DateTime без времени,
+// datetime-local для DateTime со временем, number для числовых полей, text иначе.
+function editInputType(fieldType: string | undefined, current: string): string {
+  if (fieldType === "DateTime" || fieldType === "CreatedTime" || fieldType === "LastModifiedTime") {
+    return current.includes("T") ? "datetime-local" : "date";
+  }
+  if (fieldType === "Number") return "number";
+  return "text";
+}
+
+// Парсинг того, что юзер ввёл в input, обратно в тип, который ждёт MWS Tables.
+// DateTime в MWS Tables — миллисекундный timestamp (number).
+function parseEditValue(raw: string, fieldType?: string): unknown {
+  const trimmed = raw.trim();
+  if (trimmed === "") return "";
+  if (fieldType === "DateTime" || fieldType === "CreatedTime" || fieldType === "LastModifiedTime") {
+    const d = parseDate(trimmed);
+    if (d) return d.getTime();
+  }
+  if (fieldType === "Number") {
+    const normalized = trimmed.replace(",", ".");
+    const n = Number(normalized);
+    if (Number.isFinite(n)) return n;
+  }
+  return trimmed;
+}
+
+function formatCell(value: unknown, fieldType?: string): string {
+  if (value == null || value === "") return "";
+  // MWS Tables DateTime/CreatedTime/LastModifiedTime приходят как ms-timestamp (1_775_422_800_000).
+  // Без форматирования пользователь видит сырое число вместо даты.
+  if (fieldType === "DateTime" || fieldType === "CreatedTime" || fieldType === "LastModifiedTime") {
+    const d = parseDate(value);
+    if (d) {
+      const hasTime = d.getHours() !== 0 || d.getMinutes() !== 0 || d.getSeconds() !== 0;
+      return hasTime
+        ? d.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" })
+        : d.toLocaleDateString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric" });
+    }
+  }
+  if (fieldType === "Number" && typeof value === "number") {
+    return new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 4 }).format(value);
+  }
   if (typeof value === "object") return JSON.stringify(value);
   return String(value);
 }

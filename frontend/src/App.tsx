@@ -12,6 +12,7 @@ import {
   OnboardingTour,
   hasSeenOnboardingTour,
   markTourSeen,
+  resetOnboardingTour,
 } from "./components/onboarding/OnboardingTour";
 import { useOfflineSync } from "./hooks/useOfflineSync";
 import { useIdentity } from "./hooks/useIdentity";
@@ -134,6 +135,14 @@ export default function App() {
             title="Граф связей между страницами"
           >
             🔗 Граф
+          </button>
+          <button
+            type="button"
+            className="wl-btn wl-btn-ghost"
+            onClick={() => resetOnboardingTour()}
+            title="Показать краткий тур по интерфейсу"
+          >
+            ❔ Обучение
           </button>
         </div>
 
