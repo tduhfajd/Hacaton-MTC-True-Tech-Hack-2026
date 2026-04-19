@@ -47,6 +47,7 @@ import { mentionSuggestion } from "./extensions/mentionSuggestion";
 import Collaboration from "@tiptap/extension-collaboration";
 import CollaborationCursor from "@tiptap/extension-collaboration-cursor";
 import { useWikiCollab } from "../../hooks/useWikiCollab";
+import { useCollabHealth } from "../../hooks/useCollabHealth";
 import { collabStatusColor, collabStatusLabel } from "../../lib/collabStatus";
 import { useIdentity } from "../../hooks/useIdentity";
 import { tipTapToMarkdown, downloadMarkdown, copyMarkdown, exportPdf } from "../../lib/exportMarkdown";
@@ -94,6 +95,12 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const collabUser = useIdentity();
   const { ydoc, provider, status: collabStatus, attempts: collabAttempts, collabState, peers } =
     useWikiCollab(page.id, collabUser);
+  // Only poll server-side persist health while the collab socket is up — no point
+  // pinging /collab/health when we already know the server is unreachable.
+  const collabHealth = useCollabHealth(collabStatus === "connected");
+  const crdtPersistDegraded =
+    collabHealth.status === "degraded" ||
+    (collabHealth.store?.consecutiveFailures ?? 0) >= 3;
   const [showCollabRecoveryBanner, setShowCollabRecoveryBanner] = useState(false);
   const prevCollabStatus = useRef(collabStatus);
 
@@ -793,6 +800,19 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         <div className="wl-banner wl-banner-info" style={{ marginBottom: 12 }}>
           <span>✅</span>
           Соединение с collab-сервером восстановлено — курсоры и awareness снова онлайн.
+        </div>
+      )}
+
+      {online && collabStatus === "connected" && crdtPersistDegraded && (
+        <div
+          className="wl-banner wl-banner-warning"
+          style={{ marginBottom: 12 }}
+          title={collabHealth.store?.lastFailureReason ?? undefined}
+        >
+          <span>⚠️</span>
+          Collab-сервер работает, но CRDT-snapshot не сохраняется
+          {collabHealth.store ? ` (${collabHealth.store.consecutiveFailures} ошибок подряд)` : ""}.
+          Текст всё ещё уходит в backend через автосейв, но история совместного редактирования может потеряться при перезапуске сервера. Сообщите админу.
         </div>
       )}
 
