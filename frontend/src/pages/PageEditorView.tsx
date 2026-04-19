@@ -7,9 +7,10 @@ import { PageEditor } from "../components/editor/PageEditor";
 import { BacklinksPanel } from "../components/sidebar/BacklinksPanel";
 import { VersionsPanel } from "../components/sidebar/VersionsPanel";
 import { CommentsPanel } from "../components/sidebar/CommentsPanel";
+import { FactCheckPanel } from "../components/sidebar/FactCheckPanel";
 import { TableOfContents } from "../components/editor/TableOfContents";
 
-type SideTab = "toc" | "backlinks" | "comments" | "versions";
+type SideTab = "toc" | "backlinks" | "comments" | "versions" | "facts";
 
 export function PageEditorView() {
   const { id } = useParams<{ id: string }>();
@@ -123,6 +124,9 @@ export function PageEditorView() {
           <TabButton active={activeTab === "versions"} onClick={() => setActiveTab("versions")}>
             ⏱
           </TabButton>
+          <TabButton active={activeTab === "facts"} onClick={() => setActiveTab("facts")} title="Fact-check">
+            ✓
+          </TabButton>
         </div>
 
         <div style={{ padding: 14 }}>
@@ -144,6 +148,7 @@ export function PageEditorView() {
               }}
             />
           )}
+          {activeTab === "facts" && <FactCheckPanel editor={editorInstance} />}
         </div>
       </aside>
     </div>
@@ -154,15 +159,18 @@ function TabButton({
   active,
   onClick,
   children,
+  title,
 }: {
   active: boolean;
   onClick: () => void;
   children: React.ReactNode;
+  title?: string;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
+      title={title}
       style={{
         flex: 1,
         padding: "10px 0",
