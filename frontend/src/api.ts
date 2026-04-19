@@ -174,6 +174,49 @@ export async function evaluateBindings(bindings: BindingQueryDto[]): Promise<Bin
   return json?.results ?? [];
 }
 
+/* ---- Natural-language /ask over MWS Tables ---- */
+
+export type AskSortClause = {
+  field: string;
+  direction: string;
+};
+
+export type AskGeneratedQuery = {
+  filter: BindingFilterDto | null;
+  sort: AskSortClause | null;
+  limit: number | null;
+};
+
+export type AskRecord = {
+  recordId?: string;
+  fields: Record<string, unknown>;
+};
+
+export type AskTableResponseDto = {
+  ok: boolean;
+  tableId: string | null;
+  tableName: string | null;
+  generatedQuery: AskGeneratedQuery | null;
+  projectedFields: string[];
+  records: AskRecord[];
+  matchedRecords: number;
+  error: string | null;
+};
+
+export async function askTable(
+  question: string,
+  tableId: string | null = null,
+  limit: number | null = null
+): Promise<AskTableResponseDto> {
+  const r = await fetch(`${base}/api/ai/ask-table`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ question, tableId, limit }),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
 export async function getBacklinks(pageId: string): Promise<PageSummary[]> {
   const r = await fetch(`${base}/api/pages/${encodeURIComponent(pageId)}/backlinks`);
   if (!r.ok) throw new Error(await r.text());

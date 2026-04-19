@@ -12,6 +12,7 @@ export type SlashCommandOptions = {
   onInsertPageLink: () => void;
   onInsertImage: () => void;
   onInsertBinding: () => void;
+  onInsertAsk: () => void;
   onAiAction: (action: AiSlashAction) => void;
 };
 
@@ -36,6 +37,7 @@ function buildSlashItems(
   onInsertPageLink: () => void,
   onInsertImage: () => void,
   onInsertBinding: () => void,
+  onInsertAsk: () => void,
   onAiAction: (action: AiSlashAction) => void
 ): SlashMenuItem[] {
   const q = query.toLowerCase();
@@ -137,6 +139,12 @@ function buildSlashItems(
       run: () => onInsertBinding(),
     },
     {
+      title: "Ask: вопрос к таблице",
+      description: "/ask — спросить таблицу на естественном языке",
+      aliases: ["ask", "nl", "вопрос", "ai-таблица", "query", "natural"],
+      run: () => onInsertAsk(),
+    },
+    {
       title: "Изображение",
       description: "Вставить изображение в статью",
       aliases: ["image", "img", "photo", "картинка", "фото"],
@@ -208,6 +216,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
       onInsertPageLink: () => {},
       onInsertImage: () => {},
       onInsertBinding: () => {},
+      onInsertAsk: () => {},
       onAiAction: () => {},
     };
   },
@@ -217,6 +226,7 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
     const onInsertPageLink = this.options.onInsertPageLink;
     const onInsertImage = this.options.onInsertImage;
     const onInsertBinding = this.options.onInsertBinding;
+    const onInsertAsk = this.options.onInsertAsk;
     const onAiAction = this.options.onAiAction;
 
     return [
@@ -230,7 +240,15 @@ export const SlashCommand = Extension.create<SlashCommandOptions>({
           props.run(editor);
         },
         items: ({ query }) =>
-          buildSlashItems(query, onInsertTable, onInsertPageLink, onInsertImage, onInsertBinding, onAiAction),
+          buildSlashItems(
+            query,
+            onInsertTable,
+            onInsertPageLink,
+            onInsertImage,
+            onInsertBinding,
+            onInsertAsk,
+            onAiAction
+          ),
         render: () => {
           let component: ReactRenderer | null = null;
           let popup: Instance | null = null;
