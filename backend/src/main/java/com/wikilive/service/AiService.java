@@ -120,6 +120,17 @@ public class AiService {
      * deterministic {@code {"filter":...}} output.
      */
     public String chatJson(String systemPrompt, String userMessage) {
+        return chatJson(systemPrompt, userMessage, 800);
+    }
+
+    /**
+     * Variant of {@link #chatJson(String, String)} with explicit output budget.
+     * Use a larger {@code maxTokens} for tasks that can legitimately produce many
+     * items (e.g. fact-check with 20+ tasks) to avoid the assistant truncating
+     * JSON mid-object. Callers must still defensively parse — forgiving parsers
+     * recover from mid-stream truncation, but strict ones will not.
+     */
+    public String chatJson(String systemPrompt, String userMessage, int maxTokens) {
         if (!enabled) return "{\"error\":\"AI disabled\"}";
         try {
             Map<String, Object> body = Map.of(
@@ -128,7 +139,7 @@ public class AiService {
                             Map.of("role", "system", "content", systemPrompt),
                             Map.of("role", "user", "content", truncate(userMessage, 8000))),
                     "temperature", 0.1,
-                    "max_tokens", 800);
+                    "max_tokens", maxTokens);
             String json = om.writeValueAsString(body);
             HttpRequest req = HttpRequest.newBuilder()
                     .uri(URI.create(baseUrl + "/v1/chat/completions"))

@@ -5,6 +5,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -50,7 +51,7 @@ class FactCheckServiceTest {
                 new TableSummaryDto("tasks", "Задачи спринта", "v1")));
         when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
                 .thenReturn(om.readTree(tasksRecordsJson()));
-        when(ai.chatJson(anyString(), anyString())).thenReturn("""
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("""
                 {"issues":[
                   {"claim":"10 задач","claimValue":"10","tableId":"tasks","field":null,
                    "tableValue":"3","isMismatch":true,"explanation":"В таблице 3 записи, а не 10"}
@@ -79,7 +80,7 @@ class FactCheckServiceTest {
         when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
         when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
                 .thenReturn(om.readTree(tasksRecordsJson()));
-        when(ai.chatJson(anyString(), anyString())).thenReturn("{\"issues\":[]}");
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("{\"issues\":[]}");
 
         FactCheckResponse res = svc.check(new FactCheckRequest(
                 "В спринте три задачи.",
@@ -96,7 +97,7 @@ class FactCheckServiceTest {
         when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
         when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
                 .thenReturn(om.readTree(tasksRecordsJson()));
-        when(ai.chatJson(anyString(), anyString())).thenReturn("""
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("""
                 ```json
                 {"issues":[{"claim":"X","claimValue":"1","tableId":"tasks","field":null,"tableValue":"2","isMismatch":true,"explanation":"e"}]}
                 ```""");
@@ -115,7 +116,7 @@ class FactCheckServiceTest {
         when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
         when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
                 .thenReturn(om.readTree(tasksRecordsJson()));
-        when(ai.chatJson(anyString(), anyString())).thenReturn("""
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("""
                 {"issues":[
                   {"claim":"  ","claimValue":"1","tableId":"tasks","tableValue":"2","isMismatch":true},
                   {"claim":"valid","claimValue":"1","tableId":"tasks","tableValue":"2","isMismatch":true}
@@ -135,7 +136,7 @@ class FactCheckServiceTest {
         when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
         when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
                 .thenReturn(om.readTree(tasksRecordsJson()));
-        when(ai.chatJson(anyString(), anyString())).thenReturn("""
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("""
                 {"issues":[
                   {"claim":"A","claimValue":"1","tableId":"hallucinated","tableValue":"2","isMismatch":true},
                   {"claim":"B","claimValue":"1","tableId":"tasks","tableValue":"2","isMismatch":false}
@@ -163,7 +164,7 @@ class FactCheckServiceTest {
                     .append("\",\"tableId\":\"tasks\",\"tableValue\":\"v\",\"isMismatch\":true}");
         }
         raw.append("]}");
-        when(ai.chatJson(anyString(), anyString())).thenReturn(raw.toString());
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn(raw.toString());
 
         FactCheckResponse res = svc.check(new FactCheckRequest(
                 "много фраз", List.of(new TableRef("tasks", null))));
@@ -177,7 +178,7 @@ class FactCheckServiceTest {
         when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
         when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
                 .thenReturn(om.readTree(tasksRecordsJson()));
-        when(ai.chatJson(anyString(), anyString())).thenAnswer(inv -> {
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenAnswer(inv -> {
             String payload = inv.getArgument(1);
             assertThat(payload).contains("\"Статус\"");
             assertThat(payload).doesNotContain("\"Приоритет\"");
@@ -242,12 +243,71 @@ class FactCheckServiceTest {
     }
 
     @Test
+    void passesLargerMaxTokensBudgetToAi() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("{\"issues\":[]}");
+
+        svc.check(new FactCheckRequest("Текст.", List.of(new TableRef("tasks", null))));
+
+        verify(ai).chatJson(anyString(), anyString(), eq(2000));
+    }
+
+    @Test
+    void recoversIssuesFromTruncatedJson() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        // Simulates MWS GPT hitting max_tokens mid-object: first two issues are
+        // fully formed, the third is cut halfway through, the closing ]} is missing.
+        String truncated = "{\"issues\":[\n"
+                + "  {\"claim\":\"5 задач\",\"claimValue\":\"5\",\"tableId\":\"tasks\","
+                + "\"field\":null,\"tableValue\":\"3\",\"isMismatch\":true,\"explanation\":\"a\"},\n"
+                + "  {\"claim\":\"20 закрыто\",\"claimValue\":\"20\",\"tableId\":\"tasks\","
+                + "\"field\":null,\"tableValue\":\"1\",\"isMismatch\":true,\"explanation\":\"b\"},\n"
+                + "  {\"claim\":\"оборв";
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn(truncated);
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "В спринте 5 задач, 20 закрыто, остальное оборвалось.",
+                List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isTrue();
+        assertThat(res.issues()).hasSize(2);
+        assertThat(res.issues().get(0).claim()).isEqualTo("5 задач");
+        assertThat(res.issues().get(1).claim()).isEqualTo("20 закрыто");
+        assertThat(res.error()).isNull();
+    }
+
+    @Test
+    void recoversFromFencedTruncatedJson() throws Exception {
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        String truncated = "```json\n{\"issues\":[\n"
+                + "  {\"claim\":\"a\",\"tableId\":\"tasks\",\"tableValue\":\"1\",\"isMismatch\":true},\n"
+                + "  {\"claim\":\"b\",\"tableId\":\"tas";
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn(truncated);
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "a and b", List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isTrue();
+        assertThat(res.issues()).hasSize(1);
+        assertThat(res.issues().get(0).claim()).isEqualTo("a");
+    }
+
+    @Test
     void invalidLlmJsonFails() throws Exception {
         when(ai.isEnabled()).thenReturn(true);
         when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
         when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
                 .thenReturn(om.readTree(tasksRecordsJson()));
-        when(ai.chatJson(anyString(), anyString())).thenReturn("sorry, cannot");
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("sorry, cannot");
 
         FactCheckResponse res = svc.check(new FactCheckRequest(
                 "Текст.", List.of(new TableRef("tasks", null))));
