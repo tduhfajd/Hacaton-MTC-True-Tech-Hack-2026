@@ -3,6 +3,7 @@ package com.wikilive.controller;
 import com.wikilive.dto.GraphResponse;
 import com.wikilive.dto.PageCreateRequest;
 import com.wikilive.dto.PageMetaRequest;
+import com.wikilive.dto.PageMoveRequest;
 import com.wikilive.dto.PageResponse;
 import com.wikilive.dto.PageSummaryResponse;
 import com.wikilive.dto.PageUpdateRequest;
@@ -47,6 +48,11 @@ public class PageController {
         );
     }
 
+    @GetMapping("/pages/tree")
+    public List<PageSummaryResponse> tree() {
+        return pageService.tree();
+    }
+
     @GetMapping("/pages/{id}/backlinks")
     public List<PageSummaryResponse> backlinks(@PathVariable UUID id) {
         return pageService.backlinks(id);
@@ -76,6 +82,11 @@ public class PageController {
     @PatchMapping("/pages/{id}/meta")
     public PageResponse updateMeta(@PathVariable UUID id, @RequestBody PageMetaRequest body) {
         return pageService.updateMeta(id, body);
+    }
+
+    @PatchMapping("/pages/{id}/move")
+    public PageResponse move(@PathVariable UUID id, @RequestBody PageMoveRequest body) {
+        return pageService.move(id, body);
     }
 
     /* ---- Versions ---- */
