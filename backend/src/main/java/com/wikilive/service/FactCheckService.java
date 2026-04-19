@@ -1,7 +1,11 @@
 package com.wikilive.service;
 
+import com.fasterxml.jackson.core.JsonParser;
+import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
+import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.wikilive.dto.FactCheckRequest;
 import com.wikilive.dto.FactCheckRequest.TableRef;
 import com.wikilive.dto.FactCheckResponse;
@@ -34,6 +38,14 @@ public class FactCheckService {
     private static final int MAX_TABLES = 5;
     private static final int MAX_RECORDS_PER_TABLE = 50;
     private static final int MAX_ISSUES = 30;
+    /**
+     * Output budget for the LLM. Must fit ~30 issue objects (~60 tokens each) plus
+     * the wrapping array — empirically 800 tokens was routinely truncated on demo
+     * data with 20+ tasks, so we cap at 2000. If the model still overruns, the
+     * forgiving parser in {@link #parseJsonForgiving} recovers whatever complete
+     * issue objects arrived before the cut.
+     */
+    private static final int AI_MAX_TOKENS = 2000;
 
     private static final String SYSTEM_PROMPT = """
             Ты — fact-check линтер для wiki-редактора. На вход тебе дают:
@@ -127,11 +139,12 @@ public class FactCheckService {
             return fail("внутренняя ошибка подготовки запроса");
         }
 
-        String raw = ai.chatJson(SYSTEM_PROMPT, userPayload);
+        String raw = ai.chatJson(SYSTEM_PROMPT, userPayload, AI_MAX_TOKENS);
         JsonNode json;
         try {
-            json = parseJsonStrict(raw);
+            json = parseJsonForgiving(raw);
         } catch (Exception e) {
+            log.warn("fact-check: AI returned unparseable JSON: {}", truncate(raw, 400));
             return fail("AI вернул невалидный JSON: " + truncate(raw, 200));
         }
 
@@ -225,20 +238,76 @@ public class FactCheckService {
         return out;
     }
 
-    private JsonNode parseJsonStrict(String raw) throws Exception {
+    /**
+     * Parse the LLM response leniently. Strategy:
+     * <ol>
+     *   <li>Strip markdown fences (```json ... ```) and surrounding prose.</li>
+     *   <li>Try strict {@code ObjectMapper.readTree} on the {@code {...}} span.</li>
+     *   <li>On failure — most often because {@code max_tokens} cut the payload
+     *       mid-object — stream-parse the {@code issues} array token by token and
+     *       collect every object that was fully serialised before the cut.</li>
+     * </ol>
+     * This guarantees that a truncated response still renders usable findings
+     * on the page instead of a blank "невалидный JSON" error.
+     */
+    JsonNode parseJsonForgiving(String raw) throws Exception {
         if (raw == null) throw new IllegalArgumentException("empty");
-        String s = raw.trim();
+        String s = stripFences(raw.trim());
+        int start = s.indexOf('{');
+        int end = s.lastIndexOf('}');
+        if (start >= 0 && end > start) {
+            try {
+                return om.readTree(s.substring(start, end + 1));
+            } catch (Exception ignored) {
+            }
+        }
+        return salvageIssuesArray(s);
+    }
+
+    private static String stripFences(String s) {
         if (s.startsWith("```")) {
             int nl = s.indexOf('\n');
             if (nl > 0) s = s.substring(nl + 1);
-            if (s.endsWith("```")) s = s.substring(0, s.length() - 3);
+            if (s.endsWith("```")) s = s.substring(0, s.length() - 3).trim();
         }
-        int start = s.indexOf('{');
-        int end = s.lastIndexOf('}');
-        if (start < 0 || end <= start) {
-            throw new IllegalArgumentException("no JSON object found");
+        return s;
+    }
+
+    private JsonNode salvageIssuesArray(String s) throws Exception {
+        int keyIdx = s.indexOf("\"issues\"");
+        if (keyIdx < 0) throw new IllegalArgumentException("no issues array in response");
+        int arrIdx = s.indexOf('[', keyIdx);
+        if (arrIdx < 0) throw new IllegalArgumentException("issues array not opened");
+
+        ArrayNode issues = om.createArrayNode();
+        try (JsonParser p = om.getFactory().createParser(s.substring(arrIdx))) {
+            if (p.nextToken() != JsonToken.START_ARRAY) {
+                throw new IllegalArgumentException("issues is not an array");
+            }
+            while (true) {
+                JsonToken t;
+                try {
+                    t = p.nextToken();
+                } catch (Exception truncated) {
+                    break;
+                }
+                if (t == null || t == JsonToken.END_ARRAY) break;
+                if (t != JsonToken.START_OBJECT) continue;
+                try {
+                    JsonNode obj = om.readTree(p);
+                    if (obj != null && obj.isObject()) issues.add(obj);
+                } catch (Exception truncated) {
+                    break;
+                }
+            }
         }
-        return om.readTree(s.substring(start, end + 1));
+        if (issues.isEmpty()) {
+            throw new IllegalArgumentException("no complete issue objects recovered");
+        }
+        ObjectNode root = om.createObjectNode();
+        root.set("issues", issues);
+        log.warn("fact-check: recovered {} issues from truncated JSON", issues.size());
+        return root;
     }
 
     private static String nullIfBlank(String s) {

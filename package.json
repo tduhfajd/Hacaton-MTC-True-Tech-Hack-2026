@@ -1,0 +1,10 @@
+{
+  "name": "wikilive-root",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Root package.json — only hosts repo-wide tooling scripts (seed-demo, etc.). The real apps live under backend/ and frontend/.",
+  "type": "module",
+  "scripts": {
+    "seed:demo": "node tools/seed-demo/seed.mjs"
+  }
+}

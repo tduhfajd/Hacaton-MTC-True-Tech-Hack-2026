@@ -336,7 +336,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 | Креативность и актуальность | 20 | D2 (Daily Digest), D3 (C2 cell-level presence) |
 | Качество презентации | 20 | D6 (deck) |
 
-### D1 — Seed-стенд для демо ⏳
+### D1 — Seed-стенд для демо ✅
 
 **Идея:** один идемпотентный Node-скрипт (`tools/seed-demo/seed.mjs`) приводит MWS Tables и backend-страницы к эталонному «демо-состоянию». Одна команда `npm run seed:demo` — одинаковый стенд на каждый запуск демо.
 
@@ -372,6 +372,14 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 
 **E2E-проверка:** ручная очистка → `npm run seed:demo` → перезапуск приложения → на `🏠 Добро пожаловать` видны live-цифры из таблицы, `/fact-check` на `📋 Спринт 1 · Статус` ловит mismatch 5 vs 25, `/extract-tasks` на протоколе находит 3 задачи, Daily Digest на «Рисках» выделяет critical просроченный.
 
+**Результат реализации:**
+- Seed-tool (`tools/seed-demo/`): декларативные `schemas.mjs` (3 datasheet-схемы, все поля с обязательным `property: {}`, `DateTime` с `dateFormat`), `rows.mjs` (25 задач / 8 рисков / 4 человека команды — по составу README), `pages.mjs` (4 TipTap-документа с плейсхолдерами `__TASKS_ID__`/`__RISKS_ID__`/`__TEAM_ID__` + helpers `p/h/ul/embed/binding`). Оркестратор `seed.mjs`: listSpaceDatasheets → createDatasheet (если имя не найдено) → listAllRecordIds → deleteRecords батчами по 10 → insertRecords батчами по 10 → резолвит плейсхолдеры через `.ids.json` → `DELETE /api/pages/*` → `POST /api/pages` с parentSlug-трассировкой. Идемпотентно: два подряд запуска дают один и тот же стенд.
+- Инфра: `package.json` в корне (`"type":"module"` + `"seed:demo": "node tools/seed-demo/seed.mjs"`), `tools/seed-demo/README.md` с usage + перечнем ограничений MWS Tables Fusion v1 API.
+- MWS Tables ограничения (найденные в ходе реализации): (1) удаление datasheet'а не поддерживается ни `DELETE /datasheets/{id}`, ни `DELETE /spaces/{id}/nodes/{id}` — капитан чистит таблицы в UI разово. (2) В `POST /spaces/{id}/datasheets` каждое поле **обязано** содержать `property` (для `SingleText` — `{}`; для `DateTime` — `dateFormat` вместо `format`; для `SingleSelect` — `options`). Без `property` — `400 "Недопустимое значение $fields[…].property"`.
+- **D1-hotfix / fact-check JSON resilience** (см. ADR-017): E2E на seed-стенде показал, что `FactCheckService` роняет демо-сценарий «5 vs 25» через `AI вернул невалидный JSON`, потому что `AiService.chatJson` хардкодил `max_tokens=800` — при 25 задачах LLM легитимно генерирует 5-10 issue-объектов и упирается в бюджет, JSON обрезается посередине. Фикс двухуровневый: (а) перегрузка `AiService.chatJson(system, user, maxTokens)` с дефолтом 800, `FactCheckService` вызывает её с `AI_MAX_TOKENS=2000`; (б) `parseJsonForgiving` сначала пробует строгий `readTree`, при падении открывает `JsonFactory.createParser` на подстроке после `"issues":[` и потоково собирает каждый полностью сериализованный объект — обрезанный на 7-м issue ответ даёт 6 валидных findings. Добавлены тесты `recoversIssuesFromTruncatedJson`, `recoversFromFencedTruncatedJson`, `passesLargerMaxTokensBudgetToAi`, все существующие 13 стабов обновлены на 3-арный `chatJson(anyString(), anyString(), anyInt())`. Повторный E2E: `ok:true`, 3 issues, `5→25` / `20→15` / «на Максе» (верификация) — в логах `recovered 2 issues from truncated JSON` подтверждает, что forgiving path срабатывает на реальном MWS GPT-ответе.
+- Docs: ADR-016 (seed architecture), ADR-017 (fact-check resilience), эта запись Phase 5 log.
+- Backend tests: 90 + 3 новых = **93 зелёных**. Seed-стенд сверен программно: 25 задач (10 done / 12 in-progress / 3 todo), 8 рисков (1 critical / 3 high / 2 medium / 2 low, 5 open / 3 mitigated), 3 просроченных задачи (`Пагинация в embedded tables` / `Импорт Markdown файлов` / `Ретроспектива спринта`), 4 строки команды.
+
 ### D2 — Daily Digest ⬜
 
 **Идея:** одной кнопкой получить LLM-саммари всех встроенных таблиц текущей страницы: что изменилось, что требует внимания, рекомендации. Прячется в той же панели справа, что C1, вставляется в документ одной кнопкой.
@@ -384,7 +392,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
 - Frontend: новый таб **⚡ Digest** в `PageEditorView` (рядом с C1). Панель `DigestPanel.tsx`: кнопка «Сгенерировать дайджест», три блока результата (changed / needs attention / recommendations), кнопка **«Вставить в документ»** → конвертит результат в блок внутри страницы.
 - Backend tests: `DigestServiceTest` (happy + AI off + empty tables + unknown tableId + LLM invalid JSON).
 
-**Артефакты:** `DigestService`, `DigestController`, `DigestPanel.tsx`, `TableSnapshotUtil` (рефакторинг общий с `FactCheckService`), ADR-017, TC-060.
+**Артефакты:** `DigestService`, `DigestController`, `DigestPanel.tsx`, `TableSnapshotUtil` (рефакторинг общий с `FactCheckService`), ADR-018, TC-060.
 
 ### D3 — C2 Cell-level presence (extended) ⬜
 
@@ -398,7 +406,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
   - Tooltip `@nickname` на hover по ячейке с индикатором.
 - Бэкенд не трогаем (чисто CRDT awareness-канал, уже работает на Hocuspocus).
 
-**Артефакты:** расширение `collab/awareness.ts` (или аналог), `EmbeddedTableView` patch, CSS для border/avatar, ADR-018, TC-061 (два окна → фокус на разных ячейках → обводки + hover-tooltip).
+**Артефакты:** расширение `collab/awareness.ts` (или аналог), `EmbeddedTableView` patch, CSS для border/avatar, ADR-019, TC-061 (два окна → фокус на разных ячейках → обводки + hover-tooltip).
 
 ### D4 — Landing + onboarding tour ⬜
 
@@ -427,7 +435,7 @@ last_updated: 2026-04-19 (A4 + A4.1 done)
    - Сворачиваем network throttling в DevTools → проверяем collab indicator, автосейв, graceful degradation.
 3. **Docs sync** (остаточные пункты из старого Phase 5):
    - `docs/FEATURES.md` — дописать B1, B2, B3, C1, D2, D3.
-   - `README.md` — обновить ADR-список (+ADR-014, 015, 016, 017, 018), ссылки на TC-056..062.
+   - `README.md` — обновить ADR-список (+ADR-014, 015, 016, 017, 018, 019), ссылки на TC-056..062.
    - `docs/USE-CASE-INVENTORY.md` — добавить сценарии новых фич.
 4. **Final QA pass** на seed-стенде — если найдены баги, чинятся атомарными коммитами.
 
