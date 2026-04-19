@@ -562,8 +562,19 @@ a:hover {
   background: var(--color-bg-secondary);
 }
 
+.wl-tree-add {
+  border-radius: var(--radius-sm);
+}
+
 .wl-tree-row:hover .wl-tree-add {
   opacity: 1 !important;
+  color: var(--color-text-primary) !important;
+}
+
+.wl-tree-add:hover {
+  background: var(--color-bg-tertiary) !important;
+  opacity: 1 !important;
+  color: var(--color-accent) !important;
 }
 
 .wl-breadcrumbs {
