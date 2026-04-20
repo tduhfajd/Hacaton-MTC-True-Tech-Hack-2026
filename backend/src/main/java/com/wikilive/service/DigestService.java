@@ -55,17 +55,20 @@ public class DigestService {
             и без комментариев:
 
             {
-              "changed": ["…", "…"],
+              "overview": ["…", "…"],
               "needsAttention": ["…"],
               "recommendations": ["…"]
             }
 
             Семантика групп:
-            — changed: что заметно сдвинулось. Если есть updatedAt / Обновлено — ориентируйся
-              на него и timeWindowHours из payload. Если такого поля нет — бери последние
-              записи в порядке view. НЕ выдумывай изменения.
+            — overview: краткая СВОДКА ТЕКУЩЕГО СОСТОЯНИЯ таблиц. Распределение по статусам,
+              severity, владельцам; сколько всего записей; есть ли явные перекосы. НЕ пиши
+              «X стал Y», «перешло из … в …», «новых задач за сутки N» — у тебя нет истории,
+              только текущий снимок. Любая формулировка про изменение во времени —
+              ЗАПРЕЩЕНА.
             — needsAttention: просроченные дедлайны, критичные открытые риски, записи без
-              владельца, критические статусы — то, что требует действия СЕЙЧАС.
+              владельца, критические статусы — то, что требует действия СЕЙЧАС. Смотри на
+              текущие значения полей, а не на мнимые переходы.
             — recommendations: 1-2 общих совета команде («разобрать P0 задачи», «назначить
               владельца критическим рискам»). НЕ ставь новые задачи, НЕ упоминай recordId.
 
@@ -82,10 +85,10 @@ public class DigestService {
 
             Пример хорошего ответа для таблицы с 14 задачами:
             {
-              "changed": [
-                "В «Задачах спринта» 8 задач «В работе», 2 — «Готово».",
-                "P0 задача по интеграции MWS Tables закрыта.",
-                "Новых задач за последние сутки нет."
+              "overview": [
+                "В «Задачах спринта» 14 записей: 8 «В работе», 4 «Готово», 2 «Todo».",
+                "У 3 задач приоритет P0, все три в работе.",
+                "Равномерная нагрузка: по 3–4 задачи на исполнителя."
               ],
               "needsAttention": [
                 "Задача «Onboarding tour» без assignee.",
@@ -156,11 +159,17 @@ public class DigestService {
             return fail("AI вернул невалидный JSON: " + truncate(raw, 200));
         }
 
+        // Accept both "overview" (current contract) and legacy "changed" (in case the model
+        // falls back to the old key name — harmless, same semantics, no history involved).
+        JsonNode overviewNode = json.path("overview");
+        if (overviewNode.isMissingNode() || overviewNode.isNull()) {
+            overviewNode = json.path("changed");
+        }
         Summary summary = new Summary(
-                parseBullets(json.path("changed")),
+                parseBullets(overviewNode),
                 parseBullets(json.path("needsAttention")),
                 parseBullets(json.path("recommendations")));
-        if (summary.changed().isEmpty()
+        if (summary.overview().isEmpty()
                 && summary.needsAttention().isEmpty()
                 && summary.recommendations().isEmpty()) {
             return fail("AI не сформировал дайджест — возможно, в таблицах недостаточно данных");
@@ -204,11 +213,20 @@ public class DigestService {
     private JsonNode salvageArrays(String s) throws Exception {
         ObjectNode root = om.createObjectNode();
         int saved = 0;
-        for (String key : new String[] {"changed", "needsAttention", "recommendations"}) {
+        // Try the current "overview" key first; fall back to legacy "changed" if the model
+        // emitted the old shape. Whichever arrived we normalize into "overview" so downstream
+        // parseBullets has a single source of truth.
+        for (String key : new String[] {"overview", "changed", "needsAttention", "recommendations"}) {
             ArrayNode arr = salvageStringArray(s, key);
-            root.set(key, arr);
+            if (arr.isEmpty()) continue;
+            String targetKey = "changed".equals(key) ? "overview" : key;
+            if (root.has(targetKey)) continue; // "overview" wins over legacy "changed"
+            root.set(targetKey, arr);
             saved += arr.size();
         }
+        if (!root.has("overview")) root.set("overview", om.createArrayNode());
+        if (!root.has("needsAttention")) root.set("needsAttention", om.createArrayNode());
+        if (!root.has("recommendations")) root.set("recommendations", om.createArrayNode());
         if (saved == 0) {
             throw new IllegalArgumentException("no complete bullets recovered");
         }

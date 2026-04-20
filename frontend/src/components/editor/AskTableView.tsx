@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NodeViewWrapper, type NodeViewProps } from "@tiptap/react";
 import { askTable, type AskTableResponseDto, type AskRecord } from "../../api";
+import { formatFieldValue } from "../../lib/fieldFormat";
 
 /*
  * NodeView for a `/ask` block. On mount it POSTs the question to
@@ -44,15 +45,14 @@ function pickColumns(records: AskRecord[], projected: string[]): string[] {
   return out.slice(0, 8);
 }
 
-function cellText(v: unknown): string {
+function cellText(v: unknown, fieldType?: string): string {
   if (v == null) return "—";
-  if (typeof v === "number" || typeof v === "boolean") return String(v);
-  if (typeof v === "string") return v;
-  try {
-    return JSON.stringify(v);
-  } catch {
-    return String(v);
-  }
+  if (typeof v === "boolean") return String(v);
+  // formatFieldValue takes care of DateTime (ms-timestamp → DD.MM.YYYY), Number
+  // (locale grouping) and object fallback. When the field type is missing or
+  // unknown it just String()'s the value, so we stay safe for text-ish fields.
+  const formatted = formatFieldValue(v, fieldType);
+  return formatted === "" ? "—" : formatted;
 }
 
 export function AskTableView({ node, editor, deleteNode, updateAttributes }: NodeViewProps) {
@@ -234,7 +234,7 @@ export function AskTableView({ node, editor, deleteNode, updateAttributes }: Nod
                   {result.records.map((r, idx) => (
                     <tr key={r.recordId ?? idx}>
                       {columns.map((c) => (
-                        <td key={c}>{cellText(r.fields?.[c])}</td>
+                        <td key={c}>{cellText(r.fields?.[c], result.fieldTypes?.[c])}</td>
                       ))}
                     </tr>
                   ))}

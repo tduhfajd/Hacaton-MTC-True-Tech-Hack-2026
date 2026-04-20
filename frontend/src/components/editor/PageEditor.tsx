@@ -94,6 +94,9 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
   const [tablePickerOpen, setTablePickerOpen] = useState(false);
   const [bindingPickerOpen, setBindingPickerOpen] = useState(false);
   const [askPromptOpen, setAskPromptOpen] = useState(false);
+  // Snapshot of embedded-table ids at the moment /ask was triggered. Used by
+  // AskPromptModal to preselect the table when the page has only one embedded.
+  const [askPromptTableIds, setAskPromptTableIds] = useState<string[]>([]);
   const [extractTasksState, setExtractTasksState] = useState<{
     open: boolean;
     text: string;
@@ -440,7 +443,19 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
           onInsertPageLink: () => setPageLinkPickerOpen(true),
           onInsertImage: () => imageInputRef.current?.click(),
           onInsertBinding: () => setBindingPickerOpen(true),
-          onInsertAsk: () => setAskPromptOpen(true),
+          onInsertAsk: () => {
+            const ed = editorRef.current;
+            const ids: string[] = [];
+            if (ed) {
+              ed.state.doc.descendants((node) => {
+                if (node.type.name === "embeddedTable" && node.attrs.tableId) {
+                  ids.push(String(node.attrs.tableId));
+                }
+              });
+            }
+            setAskPromptTableIds(ids);
+            setAskPromptOpen(true);
+          },
           onExtractTasks: () => {
             const ed = editorRef.current;
             if (!ed) return;
@@ -916,6 +931,7 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
         open={askPromptOpen}
         onClose={() => setAskPromptOpen(false)}
         onPick={onAskPicked}
+        pageTableIds={askPromptTableIds}
       />
       <ExtractTasksModal
         open={extractTasksState.open}

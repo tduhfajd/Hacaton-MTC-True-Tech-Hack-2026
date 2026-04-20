@@ -641,8 +641,60 @@ a:hover {
 }
 
 .wl-identity-badge:hover .wl-identity-edit,
-.wl-identity-badge:focus-visible .wl-identity-edit {
+.wl-identity-badge:focus-visible .wl-identity-edit,
+.wl-identity-badge[aria-expanded="true"] .wl-identity-edit {
   opacity: 1;
+}
+
+.wl-identity-wrapper {
+  position: relative;
+}
+
+.wl-identity-menu {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  right: 0;
+  background: var(--color-bg-primary);
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
+  padding: 4px;
+  z-index: 40;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.wl-identity-menu-item {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  background: transparent;
+  border: none;
+  color: var(--color-text-primary);
+  text-align: left;
+  padding: 8px 10px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-family: inherit;
+  cursor: pointer;
+  transition: background var(--transition-fast);
+}
+
+.wl-identity-menu-item:hover,
+.wl-identity-menu-item:focus-visible {
+  background: var(--color-bg-secondary);
+  outline: none;
+}
+
+.wl-identity-menu-item-danger {
+  color: var(--color-error);
+}
+
+.wl-identity-menu-item-danger:hover,
+.wl-identity-menu-item-danger:focus-visible {
+  background: rgba(224, 16, 43, 0.08);
 }
 
 .wl-breadcrumbs {
@@ -1041,6 +1093,25 @@ a:hover {
   padding: 6px 10px;
   background: rgba(185, 28, 28, 0.08);
   border-radius: var(--radius-md);
+}
+.wl-extract-modal__new-table {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  background: var(--color-bg-subtle, #f9fafb);
+  border: 1px dashed var(--color-border, #e5e7eb);
+  border-radius: var(--radius-md);
+}
+.wl-extract-modal__hint {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  margin: 0;
+  line-height: 1.4;
+}
+.wl-extract-modal__new-table-actions {
+  display: flex;
+  justify-content: flex-end;
 }
 .wl-extract-modal__empty {
   font-size: 13px;

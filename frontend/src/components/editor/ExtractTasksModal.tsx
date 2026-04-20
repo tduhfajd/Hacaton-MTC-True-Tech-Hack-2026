@@ -3,12 +3,23 @@ import {
   listTables,
   extractTasks,
   createTableRowsBatch,
+  createTable,
   type TableSummary,
   type ExtractedTask,
   type ExtractFieldMapping,
   type BatchCreateRow,
   type BatchCreatedRow,
 } from "../../api";
+
+/** Sentinel id used inside the table `<select>` to trigger inline-create UI. */
+const NEW_TABLE_SENTINEL = "__new-table__";
+
+/** Default name suggestion shown in the new-table input. Users can overwrite it. */
+function defaultNewTableName(): string {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, "0");
+  return `Задачи · ${pad(d.getDate())}.${pad(d.getMonth() + 1)}.${d.getFullYear()}`;
+}
 
 /** Rows the UI owns during the review step — a suggestion plus edit / enabled state. */
 type EditableTask = {
@@ -91,6 +102,12 @@ export function ExtractTasksModal({
 
   const [committed, setCommitted] = useState<BatchCreatedRow[]>([]);
 
+  // New-table inline form state. Kept separate from the main `err` so a failed
+  // create doesn't look like the overall flow has broken.
+  const [newTableName, setNewTableName] = useState<string>(defaultNewTableName());
+  const [creatingTable, setCreatingTable] = useState(false);
+  const [createTableErr, setCreateTableErr] = useState<string | null>(null);
+
   useEffect(() => {
     if (!open) return;
     setPhase("input");
@@ -100,6 +117,9 @@ export function ExtractTasksModal({
     setMapping(null);
     setTableName(null);
     setCommitted([]);
+    setNewTableName(defaultNewTableName());
+    setCreatingTable(false);
+    setCreateTableErr(null);
     setTablesLoading(true);
     listTables()
       .then((list) => {
@@ -120,12 +140,39 @@ export function ExtractTasksModal({
 
   if (!open) return null;
 
+  async function handleCreateTable() {
+    const trimmed = newTableName.trim();
+    if (!trimmed) {
+      setCreateTableErr("Введите имя таблицы.");
+      return;
+    }
+    setCreateTableErr(null);
+    setCreatingTable(true);
+    try {
+      const res = await createTable(trimmed, "extract-tasks");
+      if (!res.ok || !res.tableId) {
+        setCreateTableErr(res.error || "не удалось создать таблицу");
+        return;
+      }
+      // Optimistically add to local list so the user sees it selected immediately.
+      // listTables() will re-fetch on the next modal open.
+      const created: TableSummary = { id: res.tableId, name: res.tableName ?? trimmed };
+      setTables((prev) => [...prev, created]);
+      setTableId(res.tableId);
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "ошибка запроса";
+      setCreateTableErr(msg);
+    } finally {
+      setCreatingTable(false);
+    }
+  }
+
   async function handleExtract() {
     if (!text.trim()) {
       setErr("Выберите непустой фрагмент текста.");
       return;
     }
-    if (!tableId) {
+    if (!tableId || tableId === NEW_TABLE_SENTINEL) {
       setErr("Укажите таблицу.");
       return;
     }
@@ -227,8 +274,11 @@ export function ExtractTasksModal({
               <select
                 className="wl-input"
                 value={tableId}
-                onChange={(e) => setTableId(e.target.value)}
-                disabled={tablesLoading}
+                onChange={(e) => {
+                  setTableId(e.target.value);
+                  setCreateTableErr(null);
+                }}
+                disabled={tablesLoading || creatingTable}
               >
                 <option value="" disabled>
                   {tablesLoading ? "Загрузка…" : "— выберите —"}
@@ -238,8 +288,44 @@ export function ExtractTasksModal({
                     {t.name}
                   </option>
                 ))}
+                <option value={NEW_TABLE_SENTINEL}>
+                  ➕ Создать новую таблицу…
+                </option>
               </select>
             </label>
+            {tableId === NEW_TABLE_SENTINEL && (
+              <div className="wl-extract-modal__new-table">
+                <label className="wl-extract-modal__field">
+                  <span>Имя новой таблицы</span>
+                  <input
+                    className="wl-input"
+                    value={newTableName}
+                    onChange={(e) => setNewTableName(e.target.value)}
+                    placeholder="Например: Задачи по спринту 14"
+                    disabled={creatingTable}
+                    autoFocus
+                  />
+                </label>
+                <p className="wl-extract-modal__hint">
+                  Будет создана таблица с полями <strong>Задача</strong>,{" "}
+                  <strong>Исполнитель</strong>, <strong>Дедлайн</strong> (текст, например «до пятницы»),{" "}
+                  <strong>Статус</strong>.
+                </p>
+                {createTableErr && (
+                  <div className="wl-extract-modal__error">{createTableErr}</div>
+                )}
+                <div className="wl-extract-modal__new-table-actions">
+                  <button
+                    type="button"
+                    className="wl-btn wl-btn-primary"
+                    onClick={handleCreateTable}
+                    disabled={creatingTable || !newTableName.trim()}
+                  >
+                    {creatingTable ? "Создаём…" : "Создать таблицу"}
+                  </button>
+                </div>
+              </div>
+            )}
             {err && <div className="wl-extract-modal__error">{err}</div>}
           </section>
         )}
@@ -353,7 +439,12 @@ export function ExtractTasksModal({
                 type="button"
                 className="wl-btn wl-btn-primary"
                 onClick={handleExtract}
-                disabled={!text.trim() || !tableId}
+                disabled={
+                  !text.trim() ||
+                  !tableId ||
+                  tableId === NEW_TABLE_SENTINEL ||
+                  creatingTable
+                }
               >
                 Извлечь задачи
               </button>

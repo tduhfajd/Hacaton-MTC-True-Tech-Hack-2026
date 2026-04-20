@@ -93,6 +93,34 @@ export async function listTables(): Promise<TableSummary[]> {
   return r.json();
 }
 
+export type CreateTableTemplate = "extract-tasks";
+
+export type CreateTableResponseDto = {
+  ok: boolean;
+  tableId: string | null;
+  tableName: string | null;
+  template: string | null;
+  error: string | null;
+};
+
+/**
+ * Create a new datasheet in MWS Tables from a predefined schema template.
+ * Returns the same `{ok,error}` envelope as other AI endpoints so the caller
+ * can surface validation errors inline (e.g. «Имя таблицы не должно быть пустым»).
+ */
+export async function createTable(
+  name: string,
+  template: CreateTableTemplate = "extract-tasks"
+): Promise<CreateTableResponseDto> {
+  const r = await fetch(`${base}/api/tables`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name, template }),
+  });
+  if (!r.ok) throw new Error(await r.text());
+  return r.json();
+}
+
 export async function getTableRecords(tableId: string, viewId?: string): Promise<MwsRecordsResponse> {
   const sp = new URLSearchParams();
   sp.set("pageSize", "100");
@@ -198,6 +226,7 @@ export type AskTableResponseDto = {
   tableName: string | null;
   generatedQuery: AskGeneratedQuery | null;
   projectedFields: string[];
+  fieldTypes: Record<string, string>;
   records: AskRecord[];
   matchedRecords: number;
   error: string | null;
@@ -338,7 +367,7 @@ export type DigestTableRef = {
 };
 
 export type DigestSummary = {
-  changed: string[];
+  overview: string[];
   needsAttention: string[];
   recommendations: string[];
 };

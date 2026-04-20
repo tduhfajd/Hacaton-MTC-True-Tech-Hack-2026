@@ -3,6 +3,7 @@ import {
   IDENTITY_COLORS,
   IDENTITY_EMOJIS,
   __resetIdentityCacheForTests,
+  clearCollabUser,
   getCollabUser,
   isDefaultIdentity,
   setCollabUser,
@@ -86,5 +87,26 @@ describe("collabIdentity", () => {
     unsubscribe();
     setCollabUser({ name: "Noop" });
     expect(listener).not.toHaveBeenCalled();
+  });
+
+  it("clearCollabUser regenerates a default identity and notifies subscribers", () => {
+    setCollabUser({ name: "Vadim", color: IDENTITY_COLORS[2]! });
+    expect(isDefaultIdentity(getCollabUser())).toBe(false);
+
+    const listener = vi.fn();
+    const unsubscribe = subscribeIdentity(listener);
+    const fresh = clearCollabUser();
+
+    expect(isDefaultIdentity(fresh)).toBe(true);
+    expect(fresh.name).toMatch(/^Участник \d{4}$/);
+    expect(listener).toHaveBeenCalledWith(fresh);
+
+    // Stored copy is the fresh default, not the previous custom one.
+    __resetIdentityCacheForTests();
+    const reloaded = getCollabUser();
+    expect(reloaded.name).toBe(fresh.name);
+    expect(reloaded.name).not.toBe("Vadim");
+
+    unsubscribe();
   });
 });

@@ -4,6 +4,8 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.wikilive.dto.BatchCreateRecordsRequest;
 import com.wikilive.dto.BatchCreateRecordsResponse;
 import com.wikilive.dto.BatchCreateRecordsResponse.Created;
+import com.wikilive.dto.CreateTableRequest;
+import com.wikilive.dto.CreateTableResponse;
 import com.wikilive.dto.TableSummaryDto;
 import com.wikilive.service.TablesProxyService;
 import java.util.ArrayList;
@@ -26,6 +28,28 @@ public class TablesController {
     @GetMapping
     public List<TableSummaryDto> list() {
         return tables.listTables();
+    }
+
+    /**
+     * Create a new datasheet from one of the predefined templates (currently only
+     * {@code extract-tasks}). Returns {@code 200 OK} with {@code ok:false} on validation
+     * failures so the {@code /extract-tasks} wizard can surface the error inline instead
+     * of blowing up with a 5xx — same contract as {@code /api/ai/*} endpoints.
+     */
+    @PostMapping
+    public CreateTableResponse create(@RequestBody CreateTableRequest req) {
+        if (req == null) {
+            return CreateTableResponse.failure("пустое тело запроса");
+        }
+        String template = req.templateOrDefault();
+        try {
+            TableSummaryDto created = tables.createDatasheet(req.name(), template);
+            return CreateTableResponse.success(created.id(), created.name(), template);
+        } catch (ResponseStatusException e) {
+            return CreateTableResponse.failure(e.getReason());
+        } catch (Exception e) {
+            return CreateTableResponse.failure("внутренняя ошибка: " + e.getMessage());
+        }
     }
 
     @GetMapping("/{tableId}/records")

@@ -12,10 +12,16 @@ import com.wikilive.dto.FactCheckResponse;
 import com.wikilive.dto.FactCheckResponse.Issue;
 import com.wikilive.dto.TableSummaryDto;
 import com.wikilive.service.TableSnapshotUtil.Snapshot;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
@@ -51,10 +57,12 @@ public class FactCheckService {
     private static final String SYSTEM_PROMPT = """
             Ты — fact-check линтер для wiki-редактора. На вход тебе дают:
               1) текст страницы (prose),
-              2) снапшоты таблиц (records из MWS Tables), которые встроены в эту страницу.
+              2) сегодняшнюю дату: "now" (ISO "yyyy-MM-dd") и "nowMs" (миллисекунды),
+              3) снапшоты таблиц (records + fieldTypes из MWS Tables), встроенных в страницу.
 
-            Задача: найти в тексте КОНКРЕТНЫЕ проверяемые утверждения (числа, даты, имена)
-            и сверить их с таблицами. Верни ТОЛЬКО JSON без markdown:
+            Задача: найти в тексте КОНКРЕТНЫЕ проверяемые утверждения (числа, даты, имена,
+            статусы задач, распределение по исполнителям, просроченность) и сверить их с
+            таблицами. Верни ТОЛЬКО JSON без markdown:
 
             {
               "issues": [
@@ -70,6 +78,25 @@ public class FactCheckService {
               ]
             }
 
+            Формат данных (ВАЖНО — без этого сверка ломается):
+            — Значения полей с fieldTypes "DateTime", "CreatedTime", "LastModifiedTime"
+              приходят как целое число миллисекунд от Unix-эпохи (например 1775422800000).
+              Всегда сравнивай их с "nowMs" напрямую либо переводи в календарную дату.
+              Не считай такие числа количествами.
+            — Поля "SingleSelect"/"MultiSelect" могут приходить как объекты
+              {"name":"done",…} — бери значение из "name".
+            — В каждой таблице есть блок "derived" с УЖЕ ПОСЧИТАННЫМИ АГРЕГАТАМИ:
+                * derived.overdue.count — сколько задач просрочены (deadline < nowMs
+                  и статус не закрыт). derived.overdue.examples — примеры названий.
+                * derived.topAssignee.names — список имён с максимальным числом задач,
+                  derived.topAssignee.count — это число.
+                * derived.statusBreakdown.byStatus — count по каждому статусу,
+                  derived.statusBreakdown.closedCount — сколько задач закрыто,
+                  derived.statusBreakdown.total — всего записей.
+              ИСПОЛЬЗУЙ derived КАК ИСТИНУ. Не пересчитывай эти числа сам — ты легко
+              ошибёшься на 20+ строках. Твоя задача — верифицировать prose против
+              derived, а не заниматься арифметикой.
+
             Жёсткие правила:
             — claim обязан быть ДОСЛОВНОЙ подстрокой prose. Не перефразируй, не дополняй.
             — Проверяй только то, что РЕАЛЬНО можно проверить по данным таблиц:
@@ -84,7 +111,38 @@ public class FactCheckService {
             — Не выдавай subjective («хорошо», «много», «быстро»).
             — Не ссылайся на колонки, которых нет в снапшоте.
             — Максимум 30 issues. Если их нет — верни {"issues": []}.
-            — Не придумывай tableId: используй ровно те id, что пришли на вход.""";
+            — Не придумывай tableId: используй ровно те id, что пришли на вход.
+
+            Спец-правила для типовых утверждений:
+
+            (А) Просроченность. Триггер: в prose есть подстрока «просроченных
+                задач нет», «все в срок», «без задержек», «задержек нет» или явно
+                эквивалентное утверждение. Алгоритм: возьми derived.overdue.count.
+                Если > 0 — isMismatch=true, claim = ДОСЛОВНАЯ цитата из prose,
+                tableValue="{count} просрочено: {examples через запятую}".
+                Если = 0 — пропусти или верни isMismatch=false.
+
+            (Б) Максимум по исполнителю. Триггер: в prose есть «больше всего
+                задач на <имя>», «самый загруженный — <имя>», «всё на <имя>»
+                или эквивалент с КОНКРЕТНЫМ именем. Алгоритм: возьми
+                derived.topAssignee.names. Если ИМЯ из prose не входит в этот
+                список ИЛИ в списке несколько имён (ничья), а prose называет
+                одного — isMismatch=true,
+                tableValue="реальный лидер: {names} ({count})".
+                Если в prose нет конкретного имени — НЕ выдумывай claim.
+
+            (В) Статус конкретной задачи. Триггер: в prose прямо сказано про
+                конкретную задачу с упоминанием её состояния («<подстрока> уже
+                завершён», «<подстрока> готов», «<подстрока> в проде»). Алгоритм:
+                найди запись, у которой колонка Задача/Title/Name содержит эту
+                подстроку. Сверь фактический Статус. Если утверждение из prose
+                не соответствует фактическому статусу — isMismatch=true. НЕ
+                копируй слова «X», «Y», «Z» и подобные плейсхолдеры — они
+                использовались в этих правилах как ЧИСТО ИЛЛЮСТРАТИВНЫЕ, в
+                claim должна быть ДОСЛОВНАЯ цитата из prose.
+
+            Общее напоминание: если в prose нет триггера для (А)/(Б)/(В) —
+            ПРОПУСКАЙ соответствующую проверку, ничего не возвращай по ней.""";
 
     private final AiService ai;
     private final TableSnapshotUtil snapshotUtil;
@@ -122,7 +180,22 @@ public class FactCheckService {
             }
             try {
                 Snapshot snap = snapshotUtil.snapshot(meta, ref.fieldHints(), MAX_RECORDS_PER_TABLE);
-                snapshots.add(snap.toLlmMap());
+                Map<String, Object> llmMap = snap.toLlmMap();
+                // Attach column types so the LLM can distinguish ms-timestamps from plain
+                // numbers (without this, Дедлайн=1775422800000 is treated as "a big number",
+                // not a date — which silently defeats every overdue/deadline check). Best
+                // effort: if fetchFields fails, we log+continue with empty types.
+                Map<String, String> types = snapshotUtil.loadFieldTypes(meta.id());
+                if (!types.isEmpty()) llmMap.put("fieldTypes", types);
+                // LLMs are terrible at enumerating through 20+ rows and doing numeric
+                // comparisons against nowMs — they reliably miss overdue records even with
+                // explicit instructions. Pre-compute the two aggregates that our demo page
+                // relies on (overdue tasks, busiest assignee) here, deterministically,
+                // and feed them to the LLM as a "derived" block so it can just VERIFY
+                // prose against facts instead of computing math.
+                Map<String, Object> derived = computeDerived(snap.records(), types, System.currentTimeMillis());
+                if (!derived.isEmpty()) llmMap.put("derived", derived);
+                snapshots.add(llmMap);
                 resolved.add(meta);
             } catch (Exception e) {
                 log.warn("fact-check: cannot snapshot table {}: {}", meta.id(), e.getMessage());
@@ -157,6 +230,16 @@ public class FactCheckService {
     private String buildUserPayload(String pageText, List<Map<String, Object>> snapshots)
             throws Exception {
         Map<String, Object> payload = new LinkedHashMap<>();
+        // "now" gives the LLM a deterministic reference point for overdue checks.
+        // Without this there's literally no way for the model to evaluate claims like
+        // «просроченных задач нет» — it would have to guess today's date from training
+        // cutoff, which in practice yields "I can't verify → skip". We send both ISO
+        // (for logs / explanations) and epoch ms (so the model can compare against
+        // raw DateTime values without re-parsing).
+        LocalDate today = LocalDate.now(ZoneId.systemDefault());
+        long nowMs = today.atStartOfDay(ZoneId.systemDefault()).toInstant().toEpochMilli();
+        payload.put("now", today.toString());
+        payload.put("nowMs", nowMs);
         payload.put("pageText", truncate(pageText, MAX_TEXT_LEN));
         payload.put("tables", snapshots);
         return "Данные для проверки:\n" + om.writeValueAsString(payload);
@@ -278,5 +361,172 @@ public class FactCheckService {
 
     private static FactCheckResponse fail(String error) {
         return new FactCheckResponse(false, List.of(), error);
+    }
+
+    // ---------------- derived-facts pre-compute ----------------
+
+    private static final Set<String> CLOSED_STATUSES = Set.of(
+            "done", "готово", "закрыто", "completed", "closed", "resolved", "fixed");
+
+    private static final List<String> DEADLINE_HINTS = List.of(
+            "дедлайн", "due", "deadline", "срок");
+
+    private static final List<String> STATUS_HINTS = List.of(
+            "статус", "status", "состояние");
+
+    private static final List<String> ASSIGNEE_HINTS = List.of(
+            "исполнитель", "assignee", "owner", "ответственный", "ответствен", "assigned");
+
+    /**
+     * Deterministically computes the two aggregates that LLMs repeatedly botch on real
+     * sprint data: count of overdue tasks and the busiest assignee. By shipping the
+     * answers as hard facts inside the {@code derived} block, the prompt shrinks from
+     * "here are 25 rows, please enumerate and compare against nowMs yourself" to
+     * "here's {@code overdueCount=2}, just verify prose". Empirically this turns
+     * flaky overdue detection into reliable detection.
+     *
+     * <p>Best-effort: if we can't identify deadline / status / assignee columns (missing
+     * fieldTypes, unusual schema) we skip that branch silently — the LLM still has raw
+     * records and types to fall back on.
+     */
+    private Map<String, Object> computeDerived(List<Map<String, Object>> records,
+                                               Map<String, String> fieldTypes,
+                                               long nowMs) {
+        Map<String, Object> out = new LinkedHashMap<>();
+        if (records == null || records.isEmpty()) return out;
+        String deadlineField = findField(fieldTypes, records, DEADLINE_HINTS,
+                Set.of("DateTime", "CreatedTime", "LastModifiedTime"));
+        String statusField = findField(fieldTypes, records, STATUS_HINTS, null);
+        String assigneeField = findField(fieldTypes, records, ASSIGNEE_HINTS, null);
+
+        if (deadlineField != null) {
+            List<String> overdueTitles = new ArrayList<>();
+            for (Map<String, Object> row : records) {
+                Object dl = row.get(deadlineField);
+                if (!(dl instanceof Number num)) continue;
+                long deadlineMs = num.longValue();
+                if (deadlineMs <= 0 || deadlineMs >= nowMs) continue;
+                if (statusField != null && isClosed(row.get(statusField))) continue;
+                overdueTitles.add(firstTextValue(row));
+                if (overdueTitles.size() >= 10) break;
+            }
+            Map<String, Object> overdue = new LinkedHashMap<>();
+            overdue.put("deadlineField", deadlineField);
+            overdue.put("statusField", statusField);
+            overdue.put("count", overdueTitles.size());
+            overdue.put("examples", overdueTitles);
+            out.put("overdue", overdue);
+        }
+
+        if (assigneeField != null) {
+            Map<String, Integer> counts = new HashMap<>();
+            for (Map<String, Object> row : records) {
+                String name = plainString(row.get(assigneeField));
+                if (name == null || name.isBlank()) continue;
+                counts.merge(name, 1, Integer::sum);
+            }
+            if (!counts.isEmpty()) {
+                int max = counts.values().stream().max(Comparator.naturalOrder()).orElse(0);
+                List<String> leaders = new ArrayList<>();
+                for (Map.Entry<String, Integer> e : counts.entrySet()) {
+                    if (e.getValue() == max) leaders.add(e.getKey());
+                }
+                Map<String, Object> leader = new LinkedHashMap<>();
+                leader.put("field", assigneeField);
+                leader.put("names", leaders);
+                leader.put("count", max);
+                out.put("topAssignee", leader);
+            }
+        }
+
+        if (statusField != null) {
+            Map<String, Integer> counts = new HashMap<>();
+            int closed = 0;
+            for (Map<String, Object> row : records) {
+                Object st = row.get(statusField);
+                String s = plainString(st);
+                if (s == null) continue;
+                counts.merge(s, 1, Integer::sum);
+                if (isClosed(st)) closed++;
+            }
+            Map<String, Object> stat = new LinkedHashMap<>();
+            stat.put("field", statusField);
+            stat.put("byStatus", counts);
+            stat.put("closedCount", closed);
+            stat.put("total", records.size());
+            out.put("statusBreakdown", stat);
+        }
+
+        return out;
+    }
+
+    private static String findField(Map<String, String> fieldTypes,
+                                    List<Map<String, Object>> records,
+                                    List<String> nameHints,
+                                    Set<String> allowedTypes) {
+        // Prefer fieldTypes when present — gives us type precision for date columns.
+        if (fieldTypes != null && !fieldTypes.isEmpty()) {
+            for (Map.Entry<String, String> e : fieldTypes.entrySet()) {
+                String low = e.getKey().toLowerCase(Locale.ROOT);
+                for (String hint : nameHints) {
+                    if (!low.contains(hint)) continue;
+                    if (allowedTypes != null && !allowedTypes.contains(e.getValue())) continue;
+                    return e.getKey();
+                }
+            }
+        }
+        // Fallback: scan record keys (no type filter possible here).
+        if (allowedTypes == null) {
+            for (Map<String, Object> row : records) {
+                for (String key : row.keySet()) {
+                    String low = key.toLowerCase(Locale.ROOT);
+                    for (String hint : nameHints) {
+                        if (low.contains(hint)) return key;
+                    }
+                }
+                break; // first row is enough for key discovery
+            }
+        }
+        return null;
+    }
+
+    private static boolean isClosed(Object statusValue) {
+        String s = plainString(statusValue);
+        if (s == null) return false;
+        return CLOSED_STATUSES.contains(s.toLowerCase(Locale.ROOT).trim());
+    }
+
+    private static String plainString(Object v) {
+        if (v == null) return null;
+        if (v instanceof String s) return s;
+        if (v instanceof Number n) return n.toString();
+        if (v instanceof Boolean b) return b.toString();
+        // Flatten JSON-ish {"name":"done",…} from MWS Tables select fields.
+        String raw = v.toString();
+        int nameIdx = raw.indexOf("\"name\":\"");
+        if (nameIdx >= 0) {
+            int from = nameIdx + "\"name\":\"".length();
+            int to = raw.indexOf('"', from);
+            if (to > from) return raw.substring(from, to);
+        }
+        return raw;
+    }
+
+    private static String firstTextValue(Map<String, Object> row) {
+        // Picks the first plausible "name/title" text so overdue.examples is human-readable.
+        for (Map.Entry<String, Object> e : row.entrySet()) {
+            String key = e.getKey().toLowerCase(Locale.ROOT);
+            if (key.contains("задача") || key.contains("title") || key.contains("name")
+                    || key.contains("наименование")) {
+                String s = plainString(e.getValue());
+                if (s != null && !s.isBlank()) return s;
+            }
+        }
+        // Fallback: first non-blank string value.
+        for (Object v : row.values()) {
+            String s = plainString(v);
+            if (s != null && !s.isBlank()) return s;
+        }
+        return "?";
     }
 }

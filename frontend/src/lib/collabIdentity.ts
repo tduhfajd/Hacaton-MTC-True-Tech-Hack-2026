@@ -155,6 +155,37 @@ export function subscribeIdentity(listener: IdentityListener): () => void {
   };
 }
 
+/**
+ * Reset the local identity to a fresh system default and notify subscribers.
+ *
+ * This is WikiLive's version of "log out": there's no server-side session to
+ * invalidate, so we just drop the persisted identity, regenerate a default,
+ * and let listeners (Y.js awareness, REST `author` field, IdentityBadge, App
+ * onboarding modal) re-render with the new user.
+ *
+ * The onboarding-seen flag is intentionally NOT cleared here — it lives in
+ * the App layer (keyed `wl-identity-onboarding-seen`) and the caller decides
+ * whether to clear it based on UX context (menu "Выйти" clears it so the
+ * login modal reappears; other call sites may want to keep the tour dismissed).
+ */
+export function clearCollabUser(): CollabUser {
+  try {
+    localStorage.removeItem(STORAGE_KEY);
+  } catch {
+    /* private mode / quota — fall through, in-memory reset still runs */
+  }
+  cached = null;
+  const fresh = generateDefault();
+  writeStored(fresh);
+  cached = fresh;
+  try {
+    globalThis.dispatchEvent(new CustomEvent(CHANGE_EVENT, { detail: fresh }));
+  } catch {
+    /* non-browser env (tests without jsdom) */
+  }
+  return fresh;
+}
+
 /** Testing helper — resets the in-memory cache (not exported for production use). */
 export function __resetIdentityCacheForTests(): void {
   cached = null;

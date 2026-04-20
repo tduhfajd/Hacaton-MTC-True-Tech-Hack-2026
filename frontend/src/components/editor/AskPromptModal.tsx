@@ -10,6 +10,13 @@ type Props = Readonly<{
   open: boolean;
   onClose: () => void;
   onPick: (picked: PickedAsk) => void;
+  /**
+   * Table ids currently embedded on the page. When the page has exactly one
+   * embedded table we preselect it so users don't accidentally /ask "Риски",
+   * have the LLM route the question to another table ("Задачи"), and wonder
+   * why the result is empty. Empty array ⇒ no preselection.
+   */
+  pageTableIds?: readonly string[];
 }>;
 
 const EXAMPLES = [
@@ -19,7 +26,7 @@ const EXAMPLES = [
   "Только завершённые задачи за последнюю неделю",
 ];
 
-export function AskPromptModal({ open, onClose, onPick }: Props) {
+export function AskPromptModal({ open, onClose, onPick, pageTableIds = [] }: Props) {
   const [question, setQuestion] = useState("");
   const [tableId, setTableId] = useState<string>("");
   const [tables, setTables] = useState<TableSummary[]>([]);
@@ -33,9 +40,24 @@ export function AskPromptModal({ open, onClose, onPick }: Props) {
     setTablesLoading(true);
     setTablesErr(null);
     listTables()
-      .then(setTables)
+      .then((loaded) => {
+        setTables(loaded);
+        // Preselect when the page embeds a single table — we only "snap" on an
+        // unambiguous signal; multi-table pages keep the "let AI decide" default
+        // so the LLM's routing heuristic still gets a chance.
+        const uniquePageIds = Array.from(new Set(pageTableIds));
+        if (uniquePageIds.length === 1) {
+          const candidate = uniquePageIds[0];
+          if (loaded.some((t) => t.id === candidate)) {
+            setTableId(candidate!);
+          }
+        }
+      })
       .catch((e: Error) => setTablesErr(e.message || "ошибка"))
       .finally(() => setTablesLoading(false));
+    // pageTableIds is intentionally excluded — we only snap at modal open,
+    // re-running on every keystroke would fight manual user choice.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
   if (!open) return null;
@@ -123,6 +145,13 @@ export function AskPromptModal({ open, onClose, onPick }: Props) {
               </option>
             ))}
           </select>
+          {tableId &&
+          Array.from(new Set(pageTableIds)).length === 1 &&
+          pageTableIds[0] === tableId ? (
+            <span style={{ fontSize: 11, color: "var(--color-text-tertiary)" }}>
+              Автоматически выбрана таблица с этой страницы. Можно изменить.
+            </span>
+          ) : null}
           {tablesErr ? (
             <span style={{ fontSize: 11, color: "var(--color-error)" }}>{tablesErr}</span>
           ) : null}

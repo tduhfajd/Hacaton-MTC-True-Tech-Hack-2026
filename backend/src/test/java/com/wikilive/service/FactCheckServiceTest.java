@@ -1,6 +1,7 @@
 package com.wikilive.service;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -314,6 +315,90 @@ class FactCheckServiceTest {
 
         assertThat(res.ok()).isFalse();
         assertThat(res.error()).contains("невалидный JSON");
+    }
+
+    @Test
+    void payloadCarriesTodayAndFieldTypesForOverdueChecks() throws Exception {
+        // Regression: without "now"/"nowMs" the LLM has no way to evaluate
+        // «просроченных задач нет», and without fieldTypes it can't tell an
+        // epoch-ms deadline apart from a plain integer. We assert both are
+        // wired through so overdue detection can actually work end-to-end.
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(tables.fetchFields(eq("tasks"))).thenReturn(om.readTree("""
+                {"data":{"fields":[
+                  {"name":"Задача","type":"SingleText"},
+                  {"name":"Дедлайн","type":"DateTime"},
+                  {"name":"Статус","type":"SingleSelect"}
+                ]}}"""));
+        when(ai.chatJson(any(), any(), any(Integer.class))).thenAnswer(inv -> {
+            String payload = inv.getArgument(1);
+            assertThat(payload).contains("\"now\"");
+            assertThat(payload).contains("\"nowMs\"");
+            assertThat(payload).contains("\"fieldTypes\"");
+            assertThat(payload).contains("\"Дедлайн\":\"DateTime\"");
+            return "{\"issues\":[]}";
+        });
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "Просроченных задач нет.", List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isTrue();
+    }
+
+    @Test
+    void derivedBlockCarriesOverdueAndLeaderPreComputed() throws Exception {
+        // The LLM reliably botches multi-row arithmetic on 20+ rows — so we compute
+        // overdue count and busiest assignee ourselves and feed the answer as a hard
+        // fact. This test pins the contract: given a realistic mix of rows (some
+        // overdue in-progress, some done) the derived block contains accurate counts
+        // and example titles, ready for the LLM to verify prose against.
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        long nowMs = System.currentTimeMillis();
+        long past = nowMs - 7L * 24 * 3600 * 1000; // a week ago
+        long future = nowMs + 7L * 24 * 3600 * 1000; // a week ahead
+        String records = String.format(java.util.Locale.ROOT, """
+                {"data":{"records":[
+                  {"recordId":"r1","fields":{"Задача":"Настройка","Исполнитель":"Вадим","Дедлайн":%d,"Статус":"done"}},
+                  {"recordId":"r2","fields":{"Задача":"Пагинация","Исполнитель":"Макс","Дедлайн":%d,"Статус":"in-progress"}},
+                  {"recordId":"r3","fields":{"Задача":"Импорт","Исполнитель":"Вадим","Дедлайн":%d,"Статус":"in-progress"}},
+                  {"recordId":"r4","fields":{"Задача":"Полировка","Исполнитель":"Вадим","Дедлайн":%d,"Статус":"todo"}}
+                ]}}""", past, past, past, future);
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(records));
+        when(tables.fetchFields(eq("tasks"))).thenReturn(om.readTree("""
+                {"data":{"fields":[
+                  {"name":"Задача","type":"SingleText"},
+                  {"name":"Исполнитель","type":"SingleText"},
+                  {"name":"Дедлайн","type":"DateTime"},
+                  {"name":"Статус","type":"SingleSelect"}
+                ]}}"""));
+        when(ai.chatJson(any(), any(), any(Integer.class))).thenAnswer(inv -> {
+            String payload = inv.getArgument(1);
+            // derived.overdue: 2 in-progress rows with past deadlines (r2, r3).
+            // r1 is done → closed; r4's deadline is in the future → not overdue.
+            assertThat(payload).contains("\"derived\"");
+            assertThat(payload).contains("\"overdue\"");
+            assertThat(payload).contains("\"count\":2");
+            assertThat(payload).contains("Пагинация");
+            assertThat(payload).contains("Импорт");
+            // derived.topAssignee: Вадим has 3, Макс has 1.
+            assertThat(payload).contains("\"topAssignee\"");
+            assertThat(payload).contains("\"Вадим\"");
+            // derived.statusBreakdown: 1 closed, 4 total.
+            assertThat(payload).contains("\"closedCount\":1");
+            assertThat(payload).contains("\"total\":4");
+            return "{\"issues\":[]}";
+        });
+
+        FactCheckResponse res = svc.check(new FactCheckRequest(
+                "Просроченных задач нет. Больше всего задач на Максе.",
+                List.of(new TableRef("tasks", null))));
+
+        assertThat(res.ok()).isTrue();
     }
 
     @Test

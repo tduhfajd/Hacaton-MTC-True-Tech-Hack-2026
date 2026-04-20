@@ -159,6 +159,8 @@ public class AskTableService {
         List<JsonNode> limited = filtered.size() > limit ? filtered.subList(0, limit) : filtered;
 
         List<String> projected = projectFields(req, query, fields);
+        Map<String, String> fieldTypes = new LinkedHashMap<>();
+        for (FieldMeta f : fields) fieldTypes.put(f.name, f.type);
 
         return new AskTableResponse(
                 true,
@@ -166,6 +168,7 @@ public class AskTableService {
                 chosen.name(),
                 query,
                 projected,
+                Map.copyOf(fieldTypes),
                 List.copyOf(limited),
                 matched,
                 null);
@@ -332,7 +335,7 @@ public class AskTableService {
 
     private static AskTableResponse fail(String tableId, String tableName, String error) {
         return new AskTableResponse(
-                false, tableId, tableName, null, List.of(), List.of(), 0, error);
+                false, tableId, tableName, null, List.of(), Map.of(), List.of(), 0, error);
     }
 
     public record FieldMeta(String name, String type) {}

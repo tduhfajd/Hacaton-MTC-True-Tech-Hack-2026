@@ -53,7 +53,7 @@ class DigestServiceTest {
                 .thenReturn(om.readTree(tasksRecordsJson()));
         when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("""
                 {
-                  "changed": ["В работе появилось 2 задачи.", "Одна закрыта как Готово."],
+                  "overview": ["Всего 3 задачи: 2 в работе, 1 готово.", "P0 — 1, P1 — 1, P2 — 1."],
                   "needsAttention": ["P0 задача требует проверки."],
                   "recommendations": ["Рекомендую синхронизировать статусы."]
                 }""");
@@ -64,11 +64,29 @@ class DigestServiceTest {
         assertThat(res.ok()).isTrue();
         assertThat(res.error()).isNull();
         assertThat(res.summary()).isNotNull();
-        assertThat(res.summary().changed()).hasSize(2);
-        assertThat(res.summary().changed().get(0)).contains("В работе");
+        assertThat(res.summary().overview()).hasSize(2);
+        assertThat(res.summary().overview().get(0)).contains("Всего 3 задачи");
         assertThat(res.summary().needsAttention()).hasSize(1);
         assertThat(res.summary().needsAttention().get(0)).contains("P0");
         assertThat(res.summary().recommendations()).hasSize(1);
+    }
+
+    @Test
+    void acceptsLegacyChangedKeyForBackwardCompat() throws Exception {
+        // Early prompt versions used "changed" — if the model falls back to that name
+        // we still want to render the bullets instead of showing an empty panel.
+        when(ai.isEnabled()).thenReturn(true);
+        when(tables.listTables()).thenReturn(List.of(new TableSummaryDto("tasks", "T", null)));
+        when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
+                .thenReturn(om.readTree(tasksRecordsJson()));
+        when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("""
+                {"changed":["legacy bullet"],"needsAttention":[],"recommendations":[]}""");
+
+        DigestResponse res = svc.buildDigest(new DigestRequest(
+                List.of(new TableRef("tasks", null)), null));
+
+        assertThat(res.ok()).isTrue();
+        assertThat(res.summary().overview()).containsExactly("legacy bullet");
     }
 
     @Test
@@ -79,14 +97,14 @@ class DigestServiceTest {
                 .thenReturn(om.readTree(tasksRecordsJson()));
         when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn("""
                 ```json
-                {"changed":["x"],"needsAttention":[],"recommendations":[]}
+                {"overview":["x"],"needsAttention":[],"recommendations":[]}
                 ```""");
 
         DigestResponse res = svc.buildDigest(new DigestRequest(
                 List.of(new TableRef("tasks", null)), null));
 
         assertThat(res.ok()).isTrue();
-        assertThat(res.summary().changed()).containsExactly("x");
+        assertThat(res.summary().overview()).containsExactly("x");
     }
 
     @Test
@@ -96,7 +114,7 @@ class DigestServiceTest {
         when(tables.fetchRecords(eq("tasks"), nullable(String.class), anyInt()))
                 .thenReturn(om.readTree(tasksRecordsJson()));
                 // 10 bullets → service must clamp к MAX_BULLETS_PER_GROUP (6).
-                StringBuilder raw = new StringBuilder("{\"changed\":[");
+                StringBuilder raw = new StringBuilder("{\"overview\":[");
                 for (int i = 0; i < 10; i++) {
                     if (i > 0) raw.append(",");
                     raw.append("\"bullet ").append(i).append("\"");
@@ -108,7 +126,7 @@ class DigestServiceTest {
                         List.of(new TableRef("tasks", null)), null));
 
                 assertThat(res.ok()).isTrue();
-                assertThat(res.summary().changed()).hasSize(6);
+                assertThat(res.summary().overview()).hasSize(6);
         assertThat(res.summary().recommendations()).containsExactly("a");
     }
 
@@ -165,17 +183,17 @@ class DigestServiceTest {
         // Simulate max_tokens cut mid-way через второй массив — нет закрывающих `]}`,
         // но два первых bullet'а changed и один bullet needsAttention должны быть спасены.
         String truncated =
-                "{\"changed\":[\"Задача A переехала в Готово.\",\"Задача B в работе.\""
-                        + ",\"Задача C не заверш";
+                "{\"overview\":[\"Всего 5 задач, 3 в работе.\",\"P0 — одна, P1 — две.\""
+                        + ",\"Владельцы равномерно";
         when(ai.chatJson(anyString(), anyString(), anyInt())).thenReturn(truncated);
 
         DigestResponse res = svc.buildDigest(new DigestRequest(
                 List.of(new TableRef("tasks", null)), null));
 
         assertThat(res.ok()).isTrue();
-        assertThat(res.summary().changed()).containsExactly(
-                "Задача A переехала в Готово.",
-                "Задача B в работе.");
+        assertThat(res.summary().overview()).containsExactly(
+                "Всего 5 задач, 3 в работе.",
+                "P0 — одна, P1 — две.");
         assertThat(res.summary().needsAttention()).isEmpty();
         assertThat(res.summary().recommendations()).isEmpty();
     }

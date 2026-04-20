@@ -16,7 +16,10 @@ type RunState =
 
 /**
  * Sidebar panel that asks MWS GPT to summarise the embedded MWS Tables on the current page
- * into three parallel lists: «Изменения», «Требует внимания», «Рекомендации». Designed as
+ * into three parallel lists: «Сводка», «Требует внимания», «Рекомендации». Renamed from
+ * «Изменения» to «Сводка» after a demo where the LLM hallucinated transitions like
+ * «риск X стал Y» on data that hadn't actually changed — we never capture history, only
+ * the current snapshot, so «Сводка» is the honest framing. Designed as
  * the demo-friendly «open page → ⚡ → paste bullets» flow, so it also exposes a
  * «Вставить в документ» button that drops the rendered summary directly at the current
  * caret position as a TipTap JSON block (h2 + three h3/bullet-list pairs).
@@ -73,7 +76,7 @@ export function DigestPanel({ editor }: Props) {
     const s = state.summary;
     return {
       total:
-        s.changed.length + s.needsAttention.length + s.recommendations.length,
+        s.overview.length + s.needsAttention.length + s.recommendations.length,
     };
   }, [state]);
 
@@ -140,16 +143,16 @@ export function DigestPanel({ editor }: Props) {
           }}
         >
           Нажмите «Собрать дайджест», чтобы получить короткое резюме по таблицам на этой странице:
-          что изменилось, что требует внимания, и что стоит сделать дальше.
+          текущая сводка, что требует внимания и что стоит сделать дальше.
         </p>
       )}
 
       {state.kind === "done" && (
         <div style={{ display: "flex", flexDirection: "column", gap: 12 }}>
           <DigestGroup
-            title="Изменения"
-            emoji="📈"
-            items={state.summary.changed}
+            title="Сводка"
+            emoji="📊"
+            items={state.summary.overview}
             tone="accent"
           />
           <DigestGroup
@@ -259,7 +262,7 @@ function buildDigestNodes(summary: DigestSummary): TiptapNode[] {
   const nodes: TiptapNode[] = [
     heading(2, `📊 Дайджест · ${today}`),
   ];
-  maybeSection(nodes, "📈 Изменения", summary.changed);
+  maybeSection(nodes, "📊 Сводка", summary.overview);
   maybeSection(nodes, "⚠️ Требует внимания", summary.needsAttention);
   maybeSection(nodes, "💡 Рекомендации", summary.recommendations);
   nodes.push({ type: "paragraph" });

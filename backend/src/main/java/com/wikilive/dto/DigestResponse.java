@@ -20,7 +20,11 @@ public record DigestResponse(
      * Three buckets of digest bullets:
      *
      * <ul>
-     *   <li>{@code changed}  — «вот что стало иначе за последнее время»
+     *   <li>{@code overview} — сводка текущего состояния таблиц: распределение по статусам,
+     *       severity, владельцам; явные перекосы. Это НЕ diff — у сервиса нет истории, только
+     *       текущий снимок. Раньше группа называлась {@code changed}, но модель регулярно
+     *       галлюцинировала переходы типа «X стал Y», и мы переименовали и поле, и инструкцию
+     *       в промпте, чтобы исключить этот класс ошибок.
      *   <li>{@code needsAttention} — «вот это требует действия прямо сейчас» (просрочки,
      *       критичные риски, записи без владельца)
      *   <li>{@code recommendations} — «что стоит сделать дальше» (не придумывать новые
@@ -31,7 +35,7 @@ public record DigestResponse(
      * на конкретные recordId.
      */
     public record Summary(
-            List<String> changed,
+            List<String> overview,
             List<String> needsAttention,
             List<String> recommendations) {}
 }

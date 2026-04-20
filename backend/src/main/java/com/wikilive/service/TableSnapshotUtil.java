@@ -54,6 +54,32 @@ public class TableSnapshotUtil {
     }
 
     /**
+     * Best-effort fetch of the column schema for a datasheet, flattened to {@code name → type}.
+     * Used by AI services that need to tell the LLM "this column is {@code DateTime}, its values
+     * are ms-since-epoch" so date comparisons and overdue checks actually work. Never throws:
+     * on any failure returns an empty map and logs a WARN — callers should treat the absence of
+     * types as "LLM won't get the hint" rather than a hard error.
+     */
+    public Map<String, String> loadFieldTypes(String tableId) {
+        Map<String, String> out = new LinkedHashMap<>();
+        if (tableId == null || tableId.isBlank()) return out;
+        try {
+            JsonNode payload = tables.fetchFields(tableId);
+            JsonNode arr = payload == null ? null : payload.path("data").path("fields");
+            if (arr == null || !arr.isArray()) return out;
+            for (JsonNode f : arr) {
+                String name = f.path("name").asText("");
+                if (name.isBlank()) continue;
+                String type = f.path("type").asText("");
+                out.put(name, type);
+            }
+        } catch (Exception e) {
+            log.warn("snapshot: cannot load field types for {}: {}", tableId, e.getMessage());
+        }
+        return out;
+    }
+
+    /**
      * Build a compact snapshot of a single table, capped at {@code maxRecords}. Field
      * filtering is a soft whitelist — empty / null means «include every column».
      */

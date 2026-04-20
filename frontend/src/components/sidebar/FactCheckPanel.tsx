@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor } from "@tiptap/core";
 import { factCheck, type FactCheckIssue, type FactCheckTableRef } from "../../api";
+import { humanizeTimestampsInText } from "../../lib/fieldFormat";
 import {
   setFactCheckIssues,
   type FactCheckHighlightIssue,
@@ -231,7 +232,7 @@ function IssueCard({ issue, onClick }: { issue: FactCheckIssue; onClick: () => v
           whiteSpace: "nowrap",
         }}
       >
-        «{humanizeTimestamps(issue.claim)}»
+        «{humanizeTimestampsInText(issue.claim)}»
       </div>
       <div style={{ fontSize: 12, color: "var(--color-text-secondary)", marginTop: 3 }}>
         {formatCompare(issue)}
@@ -245,7 +246,7 @@ function IssueCard({ issue, onClick }: { issue: FactCheckIssue; onClick: () => v
             lineHeight: 1.35,
           }}
         >
-          {issue.explanation}
+          {humanizeTimestampsInText(issue.explanation)}
         </div>
       )}
     </button>
@@ -253,31 +254,10 @@ function IssueCard({ issue, onClick }: { issue: FactCheckIssue; onClick: () => v
 }
 
 function formatCompare(issue: FactCheckIssue): string {
-  const left = humanizeTimestamps(issue.claimValue ?? "—");
-  const right = humanizeTimestamps(issue.tableValue ?? "—");
+  const left = humanizeTimestampsInText(issue.claimValue ?? "—");
+  const right = humanizeTimestampsInText(issue.tableValue ?? "—");
   const field = issue.field ? ` (${issue.field})` : "";
   return `в тексте: ${left} · в таблице${field}: ${right}`;
-}
-
-/**
- * Заменяет в строке все последовательности из 13+ цифр (почти наверняка
- * ms-timestamp от MWS Tables DateTime) на локализованную дату `DD.MM.YYYY`.
- * LLM в snapshot таблицы видит сырые timestamp-числа и цитирует их в ответе —
- * без этой косметики пользователь видит `1775422800000` вместо `07.04.2026`.
- */
-function humanizeTimestamps(input: string): string {
-  if (!input) return input;
-  return input.replace(/\b\d{13,}\b/g, (raw) => {
-    const ms = Number(raw);
-    if (!Number.isFinite(ms)) return raw;
-    const d = new Date(ms);
-    if (Number.isNaN(d.getTime())) return raw;
-    return d.toLocaleDateString("ru-RU", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-    });
-  });
 }
 
 function collectTables(editor: Editor): FactCheckTableRef[] {
