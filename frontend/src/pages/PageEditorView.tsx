@@ -32,27 +32,40 @@ export function PageEditorView() {
   useEffect(() => {
     if (!id) return;
     let cancelled = false;
+    let hasContent = false;
     setPage(null);
     setErr(null);
 
-    getCachedPage(id).then((cached) => {
-      if (cancelled) return;
-      if (cached) {
-        const { _cachedAt: _, ...rest } = cached;
-        setPage(rest);
-      }
-    });
-
-    getPage(id)
-      .then((fresh) => {
+    // Cache-first: paint whatever we have locally, then try network.
+    // If the network fails but we already have a cached version, we keep
+    // showing the cached content instead of flashing an error screen —
+    // this is the core offline-read path.
+    void (async () => {
+      try {
+        const cached = await getCachedPage(id);
         if (cancelled) return;
+        if (cached) {
+          hasContent = true;
+          const { _cachedAt: _, ...rest } = cached;
+          setPage(rest);
+        }
+      } catch {
+        /* cache read failure is non-fatal */
+      }
+
+      try {
+        const fresh = await getPage(id);
+        if (cancelled) return;
+        hasContent = true;
         setPage(fresh);
         void cachePage(fresh);
-      })
-      .catch((e) => {
+      } catch (e) {
         if (cancelled) return;
-        setErr(String(e.message));
-      });
+        if (!hasContent) {
+          setErr(String((e as Error).message));
+        }
+      }
+    })();
 
     return () => { cancelled = true; };
   }, [id]);

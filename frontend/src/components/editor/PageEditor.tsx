@@ -168,18 +168,26 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
     lastSavedTitle.current = page.title;
   }, [page.id, page.title, page.revision, page.content]);
 
-  const persistDraftLocal = useCallback(() => {
+  const persistDraftLocal = useCallback((overrideContent?: string) => {
     const ed = editorRef.current;
-    if (!ed) return;
+    const contentJson = overrideContent ?? (ed ? JSON.stringify(ed.getJSON()) : null);
+    if (contentJson == null) return;
     const d: PageDraft = {
       pageId: page.id,
       title: titleRef.current,
-      contentJson: JSON.stringify(ed.getJSON()),
+      contentJson,
       revision: revisionRef.current,
       savedAt: Date.now(),
     };
     void saveDraft(d);
   }, [page.id]);
+
+  // Keep the latest persistDraftLocal reachable from unmount/beforeunload
+  // handlers without re-subscribing those listeners on every render.
+  const persistDraftRef = useRef(persistDraftLocal);
+  useEffect(() => {
+    persistDraftRef.current = persistDraftLocal;
+  }, [persistDraftLocal]);
 
   const scheduleIdb = useCallback(() => {
     if (idbTimer.current) clearTimeout(idbTimer.current);
@@ -306,10 +314,42 @@ export function PageEditor({ page, onPageUpdated, onEditorReady, onDeleted }: Pr
     await flushSave(JSON.stringify(ed.getJSON()));
   }, [flushSave, persistDraftLocal]);
 
+  // Flush any pending local draft on unmount. Without this, edits typed within
+  // the DEBOUNCE_IDB_MS window before navigation (e.g. user edits offline and
+  // clicks another page) are lost because the cleanup below would only cancel
+  // the debounce timer. IndexedDB writes via idb-keyval are fire-and-forget —
+  // the transaction still commits even after React tears this component down.
   useEffect(() => {
     return () => {
-      if (timer.current) clearTimeout(timer.current);
-      if (idbTimer.current) clearTimeout(idbTimer.current);
+      if (timer.current) {
+        clearTimeout(timer.current);
+        timer.current = null;
+      }
+      if (idbTimer.current) {
+        clearTimeout(idbTimer.current);
+        idbTimer.current = null;
+        persistDraftRef.current();
+      }
+    };
+  }, []);
+
+  // Hard-reload / tab-close path: same logic as unmount, but for beforeunload.
+  // We have to write synchronously enough that the IDB transaction is queued
+  // before the page goes away; idb-keyval schedules the put immediately, so the
+  // browser will commit it as part of the page-close lifecycle.
+  useEffect(() => {
+    const handler = () => {
+      if (idbTimer.current) {
+        clearTimeout(idbTimer.current);
+        idbTimer.current = null;
+        persistDraftRef.current();
+      }
+    };
+    globalThis.addEventListener("beforeunload", handler);
+    globalThis.addEventListener("pagehide", handler);
+    return () => {
+      globalThis.removeEventListener("beforeunload", handler);
+      globalThis.removeEventListener("pagehide", handler);
     };
   }, []);
 
