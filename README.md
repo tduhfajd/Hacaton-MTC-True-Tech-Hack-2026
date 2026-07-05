@@ -2,7 +2,7 @@
 
 <h1>WikiLive</h1>
 
-<p><strong>Collaborative knowledge workspace with live MWS Tables, AI assistance and offline-first editing</strong></p>
+<p><strong>Совместное пространство знаний с живыми MWS Tables, AI-помощником и offline-first редактированием</strong></p>
 
 <p>
   <a href="https://true-tech.ru/"><img alt="MTS True Tech Hack 2026" src="https://img.shields.io/badge/MTS%20True%20Tech%20Hack-2026-ff0032?style=for-the-badge"></a>
@@ -14,58 +14,58 @@
 </p>
 
 <p>
-  <strong>WikiLive</strong> turns company knowledge into a living workspace: wiki pages, embedded MWS Tables, real-time collaboration, AI text tools, backlinks, comments, version history and resilient local drafts in one editor.
+  <strong>WikiLive</strong> превращает корпоративные знания в живую рабочую среду: wiki-страницы, встроенные MWS Tables, совместное редактирование, AI-инструменты, backlinks, комментарии, история версий и устойчивые локальные черновики в одном редакторе.
 </p>
 
 <p>
-  <a href="https://mwstables.vadimevgrafov.ru">Live demo</a> ·
-  <a href="./docs/FEATURES.md">Features</a> ·
+  <a href="https://mwstables.vadimevgrafov.ru">Демо</a> ·
+  <a href="./docs/FEATURES.md">Функциональность</a> ·
   <a href="./docs/API.md">API</a> ·
-  <a href="./docs/architecture.md">Architecture</a> ·
-  <a href="./docs/DEPLOYMENT.md">Deployment</a>
+  <a href="./docs/architecture.md">Архитектура</a> ·
+  <a href="./docs/DEPLOYMENT.md">Развёртывание</a>
 </p>
 
 </div>
 
 ---
 
-## Highlights
+## Главное
 
-| Area | What WikiLive does |
+| Направление | Что умеет WikiLive |
 |---|---|
-| Knowledge base | Wiki pages, `[[page links]]`, backlinks, page tree, favorites, breadcrumbs and graph view |
-| Live tables | Embedded MWS Tables with sorting, filtering, inline editing, views and table metadata |
-| Real-time editing | TipTap + Y.js + Hocuspocus with shared cursors and CRDT state persisted in PostgreSQL |
-| Offline-first UX | IndexedDB cache, local drafts, sync queue and conflict recovery after reconnect |
-| AI assistance | MWS GPT powered summarize, rewrite, translate, explain, continue, humanize and table-report actions |
-| Review tools | Comments, version history, visual word diff, public read-only share links and export to Markdown/PDF |
-| Demo resilience | Health checks, graceful AI/table degradation, seed script and manual smoke checklists |
+| База знаний | Wiki-страницы, `[[page links]]`, backlinks, дерево страниц, избранное, breadcrumbs и граф знаний |
+| Живые таблицы | Встроенные MWS Tables с сортировкой, фильтрацией, inline-редактированием, views и metadata footer |
+| Совместная работа | TipTap + Y.js + Hocuspocus, общие курсоры и CRDT-состояние в PostgreSQL |
+| Offline-first UX | IndexedDB-кэш, локальные черновики, sync queue и восстановление после конфликтов |
+| AI-помощник | MWS GPT: summary, rewrite, translate, explain, continue, humanize и отчёты по таблицам |
+| Review-инструменты | Комментарии, история версий, visual word-diff, публичные read-only ссылки и экспорт в Markdown/PDF |
+| Надёжность демо | Healthchecks, graceful degradation, seed-скрипт и smoke/manual QA-чеклисты |
 
-## Product Snapshot
+## О проекте
 
-WikiLive was built for **MTS True Tech Hack 2026** as a wiki editor for **MWS Tables**. The project focuses on a common enterprise pain: information lives in documents, tables, chats and scattered tools, while teams need one reliable place to read, edit, connect and analyze it.
+WikiLive создан для **MTS True Tech Hack 2026** как wiki-редактор для **MWS Tables**. Проект закрывает типичную проблему команд: знания живут отдельно в документах, таблицах, чатах и таск-трекерах, а пользователям нужен один понятный интерфейс, где данные можно читать, редактировать, связывать и анализировать.
 
-The core idea is simple:
+Основная идея:
 
-- pages behave like a modern knowledge base;
-- tables stay live and editable inside the text;
-- several users can work on the same page at once;
-- AI helps transform content without becoming a separate chatbot;
-- drafts and CRDT state survive refreshes, disconnects and container restarts.
+- страницы работают как современная база знаний;
+- таблицы остаются живыми и редактируемыми прямо внутри текста;
+- несколько пользователей могут одновременно работать над одной страницей;
+- AI помогает обрабатывать контент, но не превращается в отдельный чат;
+- черновики и CRDT-состояние переживают refresh, обрыв сети и рестарт контейнеров.
 
-## Demo
+## Демо
 
-| Resource | Link |
+| Ресурс | Ссылка |
 |---|---|
-| Public deployment | [mwstables.vadimevgrafov.ru](https://mwstables.vadimevgrafov.ru) |
-| Smoke checklist | [docs/SMOKE-CHECKLIST.md](./docs/SMOKE-CHECKLIST.md) |
-| Demo script | [docs/DEMO-SCRIPT.md](./docs/DEMO-SCRIPT.md) |
-| Manual test suite | [docs/MANUAL-TEST-SUITE.md](./docs/MANUAL-TEST-SUITE.md) |
-| Final presentation | [docs/FINAL-PRESENTATION.pptx](./docs/FINAL-PRESENTATION.pptx) |
+| Публичный стенд | [mwstables.vadimevgrafov.ru](https://mwstables.vadimevgrafov.ru) |
+| Smoke-чеклист | [docs/SMOKE-CHECKLIST.md](./docs/SMOKE-CHECKLIST.md) |
+| Демо-сценарий | [docs/DEMO-SCRIPT.md](./docs/DEMO-SCRIPT.md) |
+| Manual QA-набор | [docs/MANUAL-TEST-SUITE.md](./docs/MANUAL-TEST-SUITE.md) |
+| Финальная презентация | [docs/FINAL-PRESENTATION.pptx](./docs/FINAL-PRESENTATION.pptx) |
 
-## Quick Start
+## Быстрый старт
 
-WikiLive is fully containerized. You only need Git and Docker.
+Проект полностью контейнеризирован. Для запуска нужны только Git и Docker.
 
 ```bash
 git clone https://github.com/tduhfajd/Hacaton-MTC-True-Tech-Hack-2026.git
@@ -73,7 +73,7 @@ cd Hacaton-MTC-True-Tech-Hack-2026
 
 cp .env.example .env
 
-# Optional for live integrations:
+# Опционально для live-интеграций:
 # MWS_TABLES_TOKEN=usk...
 # MWS_SPACE_ID=spc...
 # MWS_GPT_API_KEY=...
@@ -81,30 +81,30 @@ cp .env.example .env
 docker compose up --build
 ```
 
-Open [http://localhost:3000](http://localhost:3000).
+После запуска откройте [http://localhost:3000](http://localhost:3000).
 
-### Local Services
+### Локальные сервисы
 
-| Service | Port | Stack | Purpose |
+| Сервис | Порт | Стек | Назначение |
 |---|---:|---|---|
-| `frontend` | 3000 | React 18, TypeScript, Vite, TipTap, Nginx | SPA, editor and same-origin proxy |
-| `backend` | 8080 | Spring Boot 3.3, Java 21, JPA | REST API, persistence, BFF for MWS Tables/GPT |
-| `collab` | 1234 | Node.js, Hocuspocus, Y.js | WebSocket collaboration and CRDT sync |
-| `db` | 5432 | PostgreSQL 16 | Pages, versions, links, comments and CRDT snapshots |
+| `frontend` | 3000 | React 18, TypeScript, Vite, TipTap, Nginx | SPA, редактор и same-origin proxy |
+| `backend` | 8080 | Spring Boot 3.3, Java 21, JPA | REST API, persistence, BFF для MWS Tables/GPT |
+| `collab` | 1234 | Node.js, Hocuspocus, Y.js | WebSocket-collaboration и CRDT sync |
+| `db` | 5432 | PostgreSQL 16 | Страницы, версии, ссылки, комментарии и CRDT snapshots |
 
-Stop the stack:
+Остановить стек:
 
 ```bash
 docker compose down
 ```
 
-Remove local data as well:
+Остановить и удалить локальные данные:
 
 ```bash
 docker compose down -v
 ```
 
-## Architecture
+## Архитектура
 
 ```mermaid
 flowchart LR
@@ -116,49 +116,49 @@ flowchart LR
   Backend -->|SSE streaming| GPT["MWS GPT API"]
 ```
 
-Key decisions:
+Ключевые решения:
 
-- **BFF pattern for MWS APIs:** browser never receives MWS tokens.
-- **PostgreSQL as single source of truth:** documents, backlinks, comments, versions and Y.js snapshots live in one database.
-- **CRDT collaboration:** concurrent edits merge through Y.js without manual conflict resolution.
-- **Offline-first client:** IndexedDB preserves drafts and queues updates when the network drops.
-- **AI as an editor tool:** AI operations return ready-to-insert text instead of chat-style answers.
+- **BFF для MWS API:** браузер никогда не получает MWS-токены.
+- **PostgreSQL как единый источник правды:** документы, backlinks, комментарии, версии и Y.js snapshots хранятся в одной БД.
+- **CRDT-collaboration:** параллельные правки объединяются через Y.js без ручного разрешения конфликтов.
+- **Offline-first клиент:** IndexedDB сохраняет черновики и очередь синхронизации при потере сети.
+- **AI как инструмент редактора:** AI-операции возвращают готовый текст для вставки, а не чат-ответы.
 
-More detail: [docs/architecture.md](./docs/architecture.md)
+Подробнее: [docs/architecture.md](./docs/architecture.md)
 
-## Feature Matrix
+## Возможности
 
-### Core wiki
+### Wiki-ядро
 
-- Page tree with favorites, recent pages, breadcrumbs and drag-and-drop hierarchy.
-- Wiki links through `[[...]]`, backlink indexing and graph visualization.
-- Slash menu with 20+ commands: headings, lists, callouts, code, page links, tables and AI actions.
-- Keyboard-first workflow: save, command palette, link insertion, formatting and help overlay.
+- Дерево страниц, избранное, недавние страницы, breadcrumbs и drag-and-drop иерархия.
+- Wiki-ссылки через `[[...]]`, индекс backlinks и визуальный граф знаний.
+- Slash-menu с 20+ командами: заголовки, списки, callout, code, ссылки, таблицы и AI-действия.
+- Keyboard-first workflow: сохранение, command palette, вставка ссылок, форматирование и help overlay.
 
 ### MWS Tables
 
-- Insert live MWS Tables into pages through a two-step table and view picker.
-- Sort, filter and inline-edit table records from inside the wiki page.
-- Render data as grid, cards, kanban, columns, timeline-like line view or ring view.
-- Use BFF endpoints for list, records, fields, views, row updates and batch operations.
+- Вставка живых MWS Tables через двухшаговый picker таблицы и view.
+- Сортировка, фильтрация и inline-редактирование записей прямо внутри wiki-страницы.
+- Режимы отображения: grid, cards, kanban, columns, line и ring.
+- BFF endpoints для list, records, fields, views, row updates и batch operations.
 
-### Collaboration and resilience
+### Collaboration и resilience
 
-- Real-time multi-user editing with colored cursors and awareness state.
-- CRDT snapshots persisted in PostgreSQL through the backend.
-- Local cache and draft recovery powered by IndexedDB.
-- Optimistic locking, safe retries and explicit conflict restore path.
+- Real-time multi-user editing с цветными курсорами и awareness state.
+- CRDT snapshots сохраняются в PostgreSQL через backend.
+- Локальный кэш и восстановление черновиков через IndexedDB.
+- Optimistic locking, safe retry и явный restore path при конфликтах.
 
-### AI tools
+### AI-инструменты
 
-- Continue, summarize, rewrite, translate, explain, humanize and generate table reports.
-- SSE streaming with insert/cancel/refine controls.
-- AI status endpoint disables AI UI gracefully when no `MWS_GPT_API_KEY` is configured.
-- Fact-check, ask-table, digest and task extraction flows for table-aware workflows.
+- Continue, summarize, rewrite, translate, explain, humanize и генерация отчётов по таблицам.
+- SSE streaming с действиями insert/cancel/refine.
+- AI status endpoint мягко отключает AI-интерфейс, если не задан `MWS_GPT_API_KEY`.
+- Fact-check, ask-table, digest и extract-tasks для table-aware workflows.
 
-Full implementation notes: [docs/FEATURES.md](./docs/FEATURES.md)
+Полное описание реализации: [docs/FEATURES.md](./docs/FEATURES.md)
 
-## API Overview
+## Обзор API
 
 ```text
 GET    /api/pages
@@ -188,44 +188,44 @@ PUT    /api/collab/{docName}
 DELETE /api/collab/{docName}
 ```
 
-Complete reference: [docs/API.md](./docs/API.md)
+Полная спецификация: [docs/API.md](./docs/API.md)
 
-## Repository Structure
+## Структура репозитория
 
 ```text
 .
 ├── backend/                 Spring Boot API, MWS BFF, persistence, tests
 ├── frontend/                React SPA, TipTap editor, offline sync, UI
 ├── collab/                  Hocuspocus WebSocket server
-├── docs/                    Architecture, API, QA, deployment and demo docs
-├── tools/seed-demo/         Idempotent demo data seeding scripts
-├── docker-compose.yml       Local all-in-one stack
-├── docker-compose.server.yml Server deployment behind reverse proxy
-└── .env.example             Environment template
+├── docs/                    Архитектура, API, QA, развёртывание и демо-документация
+├── tools/seed-demo/         Идемпотентные скрипты для демо-данных
+├── docker-compose.yml       Локальный all-in-one stack
+├── docker-compose.server.yml Серверный deployment за reverse proxy
+└── .env.example             Шаблон переменных окружения
 ```
 
-## Configuration
+## Конфигурация
 
-Create `.env` from the template:
+Создайте `.env` из шаблона:
 
 ```bash
 cp .env.example .env
 ```
 
-Important variables:
+Ключевые переменные:
 
-| Variable | Required | Purpose |
+| Переменная | Когда нужна | Назначение |
 |---|---|---|
-| `MOCK_TABLES` | No | Use demo table data instead of live MWS Tables |
-| `MWS_TABLES_TOKEN` | For live tables | Server-side token for MWS Tables API |
-| `MWS_SPACE_ID` | For live discovery | MWS space used to discover tables |
-| `MWS_TABLE_CATALOG` | Optional | Manual table catalog fallback |
-| `MWS_GPT_API_KEY` | For AI | Enables MWS GPT features |
-| `MWS_GPT_BASE_URL` | No | Defaults to `https://api.gpt.mws.ru` |
+| `MOCK_TABLES` | Опционально | Использовать demo-таблицы вместо live MWS Tables |
+| `MWS_TABLES_TOKEN` | Для live-таблиц | Server-side token для MWS Tables API |
+| `MWS_SPACE_ID` | Для live discovery | MWS space для автоматического обнаружения таблиц |
+| `MWS_TABLE_CATALOG` | Опционально | Ручной fallback-каталог таблиц |
+| `MWS_GPT_API_KEY` | Для AI | Включает функции MWS GPT |
+| `MWS_GPT_BASE_URL` | Опционально | По умолчанию `https://api.gpt.mws.ru` |
 
-## Testing
+## Тестирование
 
-Frontend tests:
+Тесты фронтенда:
 
 ```bash
 cd frontend
@@ -233,45 +233,45 @@ npm ci
 npm test
 ```
 
-Backend tests through Docker:
+Тесты бэкенда через Docker:
 
 ```bash
 docker run --rm -v "$(pwd)/backend":/app -w /app maven:3.9-eclipse-temurin-21 mvn test
 ```
 
-Manual checks:
+Ручные проверки:
 
-- [Smoke checklist](./docs/SMOKE-CHECKLIST.md)
-- [Manual test suite](./docs/MANUAL-TEST-SUITE.md)
+- [Smoke-чеклист](./docs/SMOKE-CHECKLIST.md)
+- [Manual QA-набор](./docs/MANUAL-TEST-SUITE.md)
 - [QA notes](./docs/QA.md)
 
-## Team
+## Команда
 
-| Role | Name | Handle | Focus |
+| Роль | Имя | Ник | Зона ответственности |
 |---|---|---|---|
-| Captain | Вадим Евграфов | `@noble_ray_191` | Architecture, Docker, MWS GPT, coordination |
-| Member | Макс Бобров | `@cyber_comet_789` | Frontend, TipTap editor, slash menu, graph, comments |
-| Member | Андрей Шемякин | `@mighty_falcon_463` | Backend, MWS Tables integration, BFF, versioning |
-| Member | Дмитрий Балабанов | `@barkopen` | Collaboration, Y.js, UI components, templates |
+| Капитан | Вадим Евграфов | `@noble_ray_191` | Архитектура, Docker, MWS GPT, координация |
+| Участник | Макс Бобров | `@cyber_comet_789` | Frontend, TipTap editor, slash-menu, graph, comments |
+| Участник | Андрей Шемякин | `@mighty_falcon_463` | Backend, MWS Tables integration, BFF, versioning |
+| Участник | Дмитрий Балабанов | `@barkopen` | Collaboration, Y.js, UI components, templates |
 
-Contact: [vadim@evgrafov.biz](mailto:vadim@evgrafov.biz) · [Telegram @vadim_evgrafov](https://t.me/vadim_evgrafov)
+Контакты: [vadim@evgrafov.biz](mailto:vadim@evgrafov.biz) · [Telegram @vadim_evgrafov](https://t.me/vadim_evgrafov)
 
-## Documentation
+## Документация
 
-| Document | Description |
+| Документ | Что внутри |
 |---|---|
-| [docs/FEATURES.md](./docs/FEATURES.md) | Full feature registry and implementation details |
-| [docs/architecture.md](./docs/architecture.md) | System architecture, data flows and ADRs |
+| [docs/FEATURES.md](./docs/FEATURES.md) | Полный реестр функций и детали реализации |
+| [docs/architecture.md](./docs/architecture.md) | Архитектура, data flows и ADRs |
 | [docs/API.md](./docs/API.md) | REST API reference |
-| [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) | Local and server deployment guide |
-| [docs/USE-CASE-INVENTORY.md](./docs/USE-CASE-INVENTORY.md) | User scenarios and acceptance-oriented flows |
-| [docs/MANUAL-TEST-SUITE.md](./docs/MANUAL-TEST-SUITE.md) | Full manual QA checklist |
-| [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md) | Development workflow notes |
+| [docs/DEPLOYMENT.md](./docs/DEPLOYMENT.md) | Локальное и серверное развёртывание |
+| [docs/USE-CASE-INVENTORY.md](./docs/USE-CASE-INVENTORY.md) | Пользовательские сценарии и acceptance-oriented flows |
+| [docs/MANUAL-TEST-SUITE.md](./docs/MANUAL-TEST-SUITE.md) | Полный manual QA checklist |
+| [docs/CONTRIBUTING.md](./docs/CONTRIBUTING.md) | Заметки по development workflow |
 
 ---
 
 <div align="center">
 
-<p>Built by the Belgorod campus team of School 21 for MTS True Tech Hack 2026.</p>
+<p>Сделано командой белгородского кампуса Школы 21 для MTS True Tech Hack 2026.</p>
 
 </div>
