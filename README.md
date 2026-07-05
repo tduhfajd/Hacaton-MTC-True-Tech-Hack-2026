@@ -6,6 +6,9 @@
 
 <p>
   <a href="https://true-tech.ru/"><img alt="MTS True Tech Hack 2026" src="https://img.shields.io/badge/MTS%20True%20Tech%20Hack-2026-ff0032?style=for-the-badge"></a>
+  <img alt="Финал: 15 команд из 1000+" src="https://img.shields.io/static/v1?label=%D0%A4%D0%B8%D0%BD%D0%B0%D0%BB&amp;message=15%20%D0%BA%D0%BE%D0%BC%D0%B0%D0%BD%D0%B4%20%D0%B8%D0%B7%201000%2B&amp;color=ff0032&amp;style=for-the-badge">
+  <img alt="3 место в задаче" src="https://img.shields.io/static/v1?label=%D0%97%D0%B0%D0%B4%D0%B0%D1%87%D0%B0&amp;message=3%20%D0%BC%D0%B5%D1%81%D1%82%D0%BE&amp;color=111111&amp;style=for-the-badge">
+  <img alt="6 место в общем зачёте" src="https://img.shields.io/static/v1?label=%D0%9E%D0%B1%D1%89%D0%B8%D0%B9%20%D0%B7%D0%B0%D1%87%D1%91%D1%82&amp;message=6%20%D0%BC%D0%B5%D1%81%D1%82%D0%BE&amp;color=555555&amp;style=for-the-badge">
   <a href="https://openjdk.org/projects/jdk/21/"><img alt="Java 21" src="https://img.shields.io/badge/Java-21-007396?style=for-the-badge&amp;logo=openjdk&amp;logoColor=white"></a>
   <a href="https://spring.io/projects/spring-boot"><img alt="Spring Boot 3.3" src="https://img.shields.io/badge/Spring%20Boot-3.3-6DB33F?style=for-the-badge&amp;logo=springboot&amp;logoColor=white"></a>
   <a href="https://react.dev/"><img alt="React 18" src="https://img.shields.io/badge/React-18-61DAFB?style=for-the-badge&amp;logo=react&amp;logoColor=111111"></a>
@@ -28,6 +31,16 @@
 </div>
 
 ---
+
+## Хакатонный результат
+
+Проект разработан для участия в **MTS True Tech Hack 2026**. Команда прошла в финал: **15 команд из более чем 1000**, заняла **3-е место в своей задаче** и **6-е место в общем зачёте**.
+
+| Этап | Результат |
+|---|---|
+| Финал | 15 команд из более чем 1000 |
+| Зачёт по задаче | 3-е место |
+| Общий зачёт | 6-е место |
 
 ## Главное
 
