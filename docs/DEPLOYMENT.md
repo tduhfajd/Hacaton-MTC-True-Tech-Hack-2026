@@ -3,7 +3,7 @@
 **Развёрнутый проект:** [https://mwstables.vadimevgrafov.ru](https://mwstables.vadimevgrafov.ru)
 
 > **Если `git clone` не удаётся** — скачайте репозиторий архивом:
-> [Скачать ZIP](https://git.truetecharena.ru/tta/true-tech-hack2026-wikilive/21/task-repo/-/archive/main/task-repo-main.zip), распакуйте и перейдите в папку `task-repo-main`.
+> [Скачать ZIP](https://github.com/tduhfajd/Hacaton-MTC-True-Tech-Hack-2026/archive/refs/heads/main.zip), распакуйте и перейдите в папку `Hacaton-MTC-True-Tech-Hack-2026-main`.
 
 ## Требования
 
@@ -15,7 +15,8 @@
 
 ```bash
 # 1. Клонировать репозиторий
-git clone git@git.truetecharena.ru:tta/true-tech-hack2026-wikilive/21/task-repo.git && cd task-repo
+git clone https://github.com/tduhfajd/Hacaton-MTC-True-Tech-Hack-2026.git
+cd Hacaton-MTC-True-Tech-Hack-2026
 
 # 2. Создать файл переменных окружения
 cp .env.example .env
@@ -55,7 +56,8 @@ docker compose up --build
 отдельный compose-файл:
 
 ```bash
-git clone git@git.truetecharena.ru:tta/true-tech-hack2026-wikilive/21/task-repo.git && cd task-repo
+git clone https://github.com/tduhfajd/Hacaton-MTC-True-Tech-Hack-2026.git
+cd Hacaton-MTC-True-Tech-Hack-2026
 cp .env.example .env
 docker compose -p wikilive -f docker-compose.server.yml up -d --build
 ```
