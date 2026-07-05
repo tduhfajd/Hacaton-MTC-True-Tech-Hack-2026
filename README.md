@@ -42,6 +42,13 @@
 | Зачёт по задаче | 3-е место |
 | Общий зачёт | 6-е место |
 
+### Сертификаты
+
+<p align="center">
+  <img src="./docs/assets/certificates/true-tech-hack-2026-finalist.png" alt="Диплом финалиста MTS True Tech Hack 2026" width="46%">
+  <img src="./docs/assets/certificates/true-tech-hack-2026-participant.png" alt="Сертификат участника MTS True Tech Hack 2026" width="46%">
+</p>
+
 ## Главное
 
 | Направление | Что умеет WikiLive |
