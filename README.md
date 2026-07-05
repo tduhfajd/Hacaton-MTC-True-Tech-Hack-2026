@@ -88,8 +88,8 @@ WikiLive создан для **MTS True Tech Hack 2026** как wiki-редак�
 Проект полностью контейнеризирован. Для запуска нужны только Git и Docker.
 
 ```bash
-git clone https://github.com/tduhfajd/Hacaton-MTC-True-Tech-Hack-2026.git
-cd Hacaton-MTC-True-Tech-Hack-2026
+git clone https://github.com/tduhfajd/Hackathon-MTC-True-Tech-Hack-2026.git
+cd Hackathon-MTC-True-Tech-Hack-2026
 
 cp .env.example .env
 
