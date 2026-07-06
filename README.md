@@ -274,7 +274,7 @@ docker run --rm -v "$(pwd)/backend":/app -w /app maven:3.9-eclipse-temurin-21 mv
 | Участник | Андрей Шемякин | `@mighty_falcon_463` | Backend, MWS Tables integration, BFF, versioning |
 | Участник | Дмитрий Балабанов | `@barkopen` | Collaboration, Y.js, UI components, templates |
 
-Контакты: [vadim@evgrafov.biz](mailto:vadim@evgrafov.biz) · [Telegram @vadim_evgrafov](https://t.me/vadim_evgrafov)
+Контакты: [портфолио](https://vadimevgrafov.ru) · [vadim@evgrafov.biz](mailto:vadim@evgrafov.biz) · [Telegram @vadim_evgrafov](https://t.me/vadim_evgrafov)
 
 ## Документация
 
